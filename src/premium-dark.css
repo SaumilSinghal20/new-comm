@@ -1,0 +1,95 @@
+/* Dark editorial system. Scoped so the light theme retains its own identity. */
+:root[data-mode=dark][data-mode] {
+  --ink:#eeeef0; --muted:#a4a7af; --line:#2c2f36; --green:#aebfef;
+  --surface:#15171c; --raised:#1c1f25; --accent:#aebfef;
+  background:#101115; color:#eeeef0; font-size:16px;
+}
+:root[data-mode=dark][data-mode] body {background:#101115; -webkit-font-smoothing:antialiased;}
+:root[data-mode=dark][data-mode] :is(.frontpage,.entry-auth,.guided-onboarding,.onboard-tech,.tech-workspace,.teacher-shell,.teacher-entry) {
+  --night:#eeeef0; --paper:#15171c; --acid:#dce3f5; --ink:#eeeef0; --green:#aebfef; --muted:#a4a7af; --line:#2c2f36;
+  --t-bg:#101115; --t-panel:#17191f; --t-soft:#20232b; --t-input:#121419; --t-border:#30333b; --t-text:#eeeef0; --t-muted:#a4a7af; --t-accent:#aebfef; --t-shadow:transparent;
+  background:#101115; color:#eeeef0;
+}
+:root[data-mode=dark][data-mode] :is(h1,h2,h3,h4) {font-weight:600; text-wrap:balance;}
+:root[data-mode=dark][data-mode] :is(.front-nav,.topbar,.teacher-topbar,.sidebar,.teacher-sidebar,.front-footer) {background:#13151a; border-color:#292c33; border-width:1px;}
+:root[data-mode=dark][data-mode] :is(.entry-logo>span:first-child,.brand-mark) {background:#dce3f5;color:#171b24;transform:none;box-shadow:none;border-radius:7px;}
+:root[data-mode=dark][data-mode] :is(.entry-logo i,.brand i,.entry-kicker>i) {display:none;}
+:root[data-mode=dark][data-mode] :is(.entry-button,.primary-button,.t-button,.front-final .entry-button,.chat-attach-button) {background:#dce3f5;color:#171b24;border:1px solid #dce3f5;border-radius:8px;box-shadow:none;font-weight:600;font-size:.875rem;min-height:44px;transform:none;}
+:root[data-mode=dark][data-mode] :is(.entry-button,.primary-button,.t-button,.chat-attach-button):hover:not(:disabled) {background:#f0f3fc;border-color:#f0f3fc;box-shadow:0 3px 14px #0002;transform:translateY(-1px);}
+:root[data-mode=dark][data-mode] :is(.outline-button,.t-button.secondary,.global-theme-toggle) {background:#191c22;color:#d7dbe5;border:1px solid #363b45;box-shadow:none;border-radius:8px;font-size:.875rem;min-height:40px;}
+:root[data-mode=dark][data-mode] :is(.outline-button,.t-button.secondary):hover:not(:disabled) {background:#262b34;border-color:#667189;}
+:root[data-mode=dark][data-mode] :is(button,a,input,textarea,select):focus-visible {outline:2px solid #aebfef;outline-offset:4px;}
+:root[data-mode=dark][data-mode] :is(.panel,.t-panel,.guided-card,.onboard-tech .guided-card,.course-card,.weekly-panel,.stats-strip,.experience-grid article,.published-card,.application-form) {background:#17191f;border:1px solid #30333b;border-radius:12px;box-shadow:0 8px 28px #00000012;}
+:root[data-mode=dark][data-mode] :is(.guided-card,.onboard-tech .guided-card) {padding:36px;}
+:root[data-mode=dark][data-mode] :is(.guided-card-top,.guided-actions,.course-foot,.section-heading,.t-section-heading,.teacher-footer,.onboarding-bottom) {border-color:#30333b;}
+:root[data-mode=dark][data-mode] :is(.guided-layout>aside h1,.teacher-entry-grid aside>h1) {font-weight:500;letter-spacing:-1.8px;line-height:1.15;}
+:root[data-mode=dark][data-mode] :is(.guided-layout>aside h1 em,.entry-auth-form h1 em,.front-hero h1 em,.front-final em,.paths-section em) {color:#b9c8ed;font-weight:500;text-decoration:none;letter-spacing:inherit;}
+:root[data-mode=dark][data-mode] :is(.guided-layout>aside>p,.guided-card>p,.guided-label,.entry-auth-form p,.entry-auth-form label,.teacher-heading p,.page-heading p) {color:#a4a7af;font-size:1rem;line-height:1.75;}
+:root[data-mode=dark][data-mode] :is(.background-options>button,.onboard-interests button) {background:#191c22;border:1px solid #353944;box-shadow:none;border-radius:9px;color:#cdd1db;transform:none;}
+:root[data-mode=dark][data-mode] :is(.background-options>button.selected,.onboard-interests button.selected) {background:#232c3e;border-color:#8b9ec9;color:#e5ecff;box-shadow:inset 3px 0 #aebfef;}
+:root[data-mode=dark][data-mode] .background-options b {color:#eef0f4;font-size:1rem;font-weight:600;}
+:root[data-mode=dark][data-mode] .background-options small {color:#a4a7af;font-size:.875rem;line-height:1.5;}
+:root[data-mode=dark][data-mode] .track-icon {background:#2a303c;color:#bfcced;border:0;border-radius:8px;}
+:root[data-mode=dark][data-mode] :is(.onboarding-mini,.path-summary,.teacher-tip,.buddy-promo,.ai-card,.challenge-card,.teacher-inbox-preview) {background:#1a1e26;border:1px solid #343a47;box-shadow:none;border-radius:10px;}
+:root[data-mode=dark][data-mode] :is(.onboarding-mini code,.path-summary h3,.path-summary p,.ai-card h3,.challenge-card h3,.challenge-card p,.challenge-prize b,.buddy-promo h4) {color:#c4cee4;}
+:root[data-mode=dark][data-mode] .onboarding-steps li.current {color:#e1e7f6;}
+:root[data-mode=dark][data-mode] .onboarding-steps li.current>span {background:#dce3f5;color:#171b24;border-color:#dce3f5;box-shadow:none;}
+:root[data-mode=dark][data-mode] :is(input:not([type=checkbox]):not([type=radio]),textarea,select,.guided-label select,.guided-card .stack-form input,.entry-auth-form input) {background:#111318;color:#e8ebf2;border:1px solid #3c414c;border-radius:7px;font-size:1rem;box-shadow:none;}
+:root[data-mode=dark][data-mode] input::placeholder,:root[data-mode=dark][data-mode] textarea::placeholder {color:#8d939f;}
+:root[data-mode=dark][data-mode] :is(.sidebar nav button,.teacher-sidebar nav button) {font-size:.875rem;border:1px solid transparent;box-shadow:none;border-radius:7px;}
+:root[data-mode=dark][data-mode] :is(.sidebar nav button.active,.teacher-sidebar nav button.active) {background:#252c39;color:#e4ebfc;border-color:#35415a;box-shadow:none;}
+:root[data-mode=dark][data-mode] :is(.sidebar nav button,.teacher-sidebar nav button):hover {background:#20242c;}
+:root[data-mode=dark][data-mode] :is(.welcome-banner,.teacher-hero-card,.pipeline-intro,.teacher-profile-cover) {background:linear-gradient(115deg,#202733,#151a23);color:#edf0f8;border:1px solid #3b465a;box-shadow:none;border-radius:12px;}
+:root[data-mode=dark][data-mode] :is(.teacher-hero-card h2,.welcome-banner h2,.pipeline-intro h2) {color:#f0f2f8;font-weight:500;letter-spacing:-.8px;}
+:root[data-mode=dark][data-mode] :is(.teacher-hero-card p,.welcome-banner p,.pipeline-intro p) {color:#b6c0d3;font-size:.9375rem;}
+:root[data-mode=dark][data-mode] :is(.teacher-hero-art,.pipeline-orb,.hero-coordinate,.hero-grid) {display:none;}
+:root[data-mode=dark][data-mode] .teacher-hero-card {min-height:250px;padding:32px;}
+:root[data-mode=dark][data-mode] .teacher-hero-card p {max-width:520px;}
+:root[data-mode=dark][data-mode] :is(.teacher-preview-banner,.demo-banner) {background:#171a20;border:1px solid #303640;color:#a6aebb;font-size:.8125rem;}
+:root[data-mode=dark][data-mode] :is(.t-status,.mini-badge) {background:#242c39;color:#bdcbee;border:1px solid #3b465a;box-shadow:none;}
+:root[data-mode=dark][data-mode] :is(.t-status.pending,.image-caution) {background:#302b20;color:#dfc590;border-color:#5e5037;}
+:root[data-mode=dark][data-mode] :is(.t-error,.pipeline-message.error) {background:#332025;color:#f1b9c1;border-color:#704049;}
+:root[data-mode=dark][data-mode] :is(.t-panel p,.t-panel label,.course-info p,.weekly-panel p,.course-feedback,.published-notes,.published-question,.message) {font-size:.9375rem;line-height:1.75;}
+:root[data-mode=dark][data-mode] :is(.t-eyebrow,.eyebrow,.entry-kicker,.guided-card-top,.onboarding-steps,.workflow-steps,.t-muted) {font-size:.8125rem;letter-spacing:.06em;}
+:root[data-mode=dark][data-mode] :is(.teacher-heading h1,.page-heading h1,.guided-card h2) {font-size:clamp(1.6rem,2.3vw,2.25rem);letter-spacing:-.8px;font-weight:600;}
+:root[data-mode=dark][data-mode] :is(.message,.quiz-editor-card,.published-question,.photo-review) {background:#1b2029;color:#e1e5ee;border:1px solid #343c49;border-radius:10px;}
+:root[data-mode=dark][data-mode] .message.you {background:#263046;color:#e4ebfc;}
+:root[data-mode=dark][data-mode] :is(.progress-track,.subject-tabs) {background:#292f3b;}
+:root[data-mode=dark][data-mode] :is(.progress-track>span,.subject-tabs button.chosen) {background:#9fafd4;color:#141922;}
+:root[data-mode=dark][data-mode] :is(.front-hero,.experience-section,.front-final,.entry-auth-form) {background:#101115;color:#eeeef0;}
+:root[data-mode=dark][data-mode] .front-hero:before {display:none;}
+:root[data-mode=dark][data-mode] .front-hero h1 {font-weight:500;letter-spacing:-.055em;line-height:1.08;}
+:root[data-mode=dark][data-mode] .front-hero-copy>.entry-kicker {background:none;border:0;padding:0;color:#abb8d4;font-size:.8125rem;}
+:root[data-mode=dark][data-mode] .front-hero-copy>p {color:#a4a7af;font-size:1.0625rem;}
+:root[data-mode=dark][data-mode] :is(.career-explorer,.track-preview) {box-shadow:none;border:1px solid #46536b;border-radius:12px;}
+:root[data-mode=dark][data-mode] :is(.paths-section,.auth-brand-side) {background:#1c2330;color:#e6eaf3;border-color:#3c485f;}
+:root[data-mode=dark][data-mode] .subject-marquee {background:#1a1e26;color:#b7c4df;border-color:#343c4d;}
+:root[data-mode=dark][data-mode] :is(.lecture-art,.chat-art,.reward-art,.published-cover,.teacher-course-cover.violet,.teacher-course-cover.pink) {background:#252e3e;color:#d2ddf4;border-color:#42516c;box-shadow:none;}
+:root[data-mode=dark][data-mode] .global-theme-toggle {bottom:18px;right:18px;padding:9px 13px;border-radius:24px;box-shadow:0 4px 18px #0004;}
+:root[data-mode=dark][data-mode] .global-theme-toggle>b {font-size:.8125rem;}
+:root[data-mode=dark][data-mode] .global-theme-toggle>span {font-size:1rem;}
+:root[data-mode=dark][data-mode] .entry-button>span {display:none;}
+@media(max-width:700px) {
+ :root[data-mode=dark][data-mode] :is(.guided-card,.onboard-tech .guided-card) {padding:24px 20px;}
+ :root[data-mode=dark][data-mode] .guided-layout>aside h1 {font-size:2.5rem;}
+ :root[data-mode=dark][data-mode] .teacher-hero-card {padding:24px;}
+ :root[data-mode=dark][data-mode] :is(.teacher-sidebar nav button,.sidebar nav button) {font-size:.8125rem;}
+}
+@media(prefers-reduced-motion:reduce) { :root[data-mode=dark][data-mode] *, :root[data-mode=dark][data-mode] *::before, :root[data-mode=dark][data-mode] *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important;} }
+:root[data-mode=dark][data-mode] :is(.guided-card-top>span,.guided-card-top i,.guided-actions>span,.onboarding-bottom,.onboarding-steps b,.personalization-hint,.guided-card>small) {font-size:.75rem;line-height:1.6;color:#9ca5b7;letter-spacing:.02em;}
+:root[data-mode=dark][data-mode] :is(.guided-card-top b,.onboarding-steps li.current b) {color:#d3def5;}
+:root[data-mode=dark][data-mode] .background-options .radio-indicator {border-color:#626c7d;}
+:root[data-mode=dark][data-mode] .background-options .selected .radio-indicator {background:#b8c8ed;color:#172033;border-color:#b8c8ed;}
+:root[data-mode=dark][data-mode] .guided-onboarding>header>a:last-child {color:#aeb9cc;font-size:.875rem;}
+:root[data-mode=dark][data-mode] .guided-actions .entry-button {font-size:.875rem;box-shadow:none;}
+:root[data-mode=dark][data-mode] .welcome-banner .banner-art {display:none;}
+:root[data-mode=dark][data-mode] .welcome-banner .banner-text {position:relative;z-index:1;width:100%;}
+:root[data-mode=dark][data-mode] .welcome-banner {padding:32px;}
+:root[data-mode=dark][data-mode] .dark-button {background:#dce3f5;color:#171b24;box-shadow:none;border:1px solid #dce3f5;border-radius:8px;font-size:.875rem;min-height:44px;}
+:root[data-mode=dark][data-mode] :is(.stat-icon,.stat-icon.lilac,.stat-icon.peach,.stat-icon.mint,.spark-box,.fire) {background:#263044;color:#c4d2f0;border-radius:8px;}
+:root[data-mode=dark][data-mode] :is(.pill-label,.resume-label,.sidebar-label,.workspace-caption,.personalization-hint,.breadcrumb,.weekly-top,.weekly-foot) {color:#aeb9cc;}
+:root[data-mode=dark][data-mode] :is(.pill-label,.resume-label,.sidebar-label,.workspace-caption,.breadcrumb,.weekly-top,.weekly-foot,.course-foot,.progress-label,.stats-strip p) {font-size:.75rem;}
+:root[data-mode=dark][data-mode] :is(.new-badge,.sidebar nav button>small) {background:#293449;color:#c6d4f0;}
+:root[data-mode=dark][data-mode] :is(.live-dot,.heading-star,.page-heading h1>span) {display:none;}
+:root[data-mode=dark][data-mode] .buddy-promo p {color:#aeb9cc;font-size:.875rem;}
+:root[data-mode=dark][data-mode] .buddy-promo h4 {font-size:1rem;}

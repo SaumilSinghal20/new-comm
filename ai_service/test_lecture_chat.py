@@ -1,0 +1,46 @@
+import unittest
+from unittest.mock import patch
+from ai_service.lecture_chat import answer_lecture
+from ai_service.pipeline import Unavailable
+import ai_service.test_publishing as publishing
+
+class AnswerTests(unittest.TestCase):
+    def test_generated_answer_and_citations(self):
+        hit=[{'chunk':0,'text':'Generative AI creates content.','score':.8}]
+        def generate(task,source,validate):
+            data={'covered':True,'answer':'It creates new content.','citations':[1]};validate(data);return data,'ollama'
+        with patch('ai_service.lecture_chat.chunks',return_value=['text']),patch('ai_service.lecture_chat.retrieve',return_value=(hit,'minilm')),patch('ai_service.lecture_chat.generate',side_effect=generate):
+            result=answer_lecture('What does it do?',{'transcript':'Generative AI creates content.'})
+        self.assertEqual(result['status'],'answered');self.assertEqual(result['sources'][0]['id'],1)
+    def test_missing_and_irrelevant_sources(self):
+        self.assertEqual(answer_lecture('Anything?',{})['status'],'not-covered')
+        with patch('ai_service.lecture_chat.chunks',return_value=['x']),patch('ai_service.lecture_chat.retrieve',return_value=([{'score':.1}], 'minilm')),patch('ai_service.lecture_chat.generate') as generate:
+            self.assertEqual(answer_lecture('Football?',{'transcript':'AI content'})['status'],'not-covered');generate.assert_not_called()
+    def test_outage_returns_labelled_evidence(self):
+        with patch('ai_service.lecture_chat.chunks',return_value=['x']),patch('ai_service.lecture_chat.retrieve',return_value=([{'chunk':0,'text':'Teacher explanation','score':.9}], 'minilm')),patch('ai_service.lecture_chat.generate',side_effect=Unavailable()):
+            result=answer_lecture('Explain?',{'notes':'Teacher explanation'})
+        self.assertEqual(result['status'],'retrieval-only');self.assertIn('Teacher notes',result['sources'][0]['label'])
+
+class ChatRouteTests(unittest.TestCase):
+    setUp=publishing.PublishingTests.setUp
+    tearDown=publishing.PublishingTests.tearDown
+    save=publishing.PublishingTests.save
+    publish=publishing.PublishingTests.publish
+    def test_chat_requires_published_source_and_current_revision(self):
+        draft=self.save().json;url='/student/lectures/'+draft['id']+'/chat'
+        self.assertEqual(self.client.post(url,json={'question':'Explain','revision':1}).status_code,404)
+        self.publish(draft)
+        self.assertEqual(self.client.post(url,json={'question':'Explain','revision':0}).status_code,409)
+        self.assertEqual(self.client.post(url,json={'question':'','revision':1}).status_code,400)
+        with patch('ai_service.lecture_chat.answer_lecture',return_value={'answer':'Grounded','sources':[]}) as answer:
+            result=self.client.post(url,json={'question':'Explain','revision':1,'transcript':'INJECTED browser source'})
+            self.assertEqual(result.status_code,200)
+            self.assertNotIn('INJECTED',str(answer.call_args))
+    def test_unpublish_during_inference_blocks_answer(self):
+        draft=self.save().json;self.publish(draft)
+        def answer(*args):
+            self.client.post('/teacher/lectures/'+draft['id']+'/unpublish')
+            return {'answer':'Must not be returned','sources':[]}
+        with patch('ai_service.lecture_chat.answer_lecture',side_effect=answer):
+            self.assertEqual(self.client.post('/student/lectures/'+draft['id']+'/chat',json={'question':'Explain','revision':1}).status_code,404)
+if __name__=='__main__':unittest.main()

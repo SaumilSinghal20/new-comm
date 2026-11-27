@@ -1,0 +1,105 @@
+import {aiRequest, imageForm} from './flask.js'
+import {openAsBlob} from 'node:fs'
+import express from 'express'
+import cors from 'cors'
+import helmet from 'helmet'
+import cookieParser from 'cookie-parser'
+import multer from 'multer'
+import {rateLimit} from 'express-rate-limit'
+import {randomUUID} from 'node:crypto'
+import {mkdirSync} from 'node:fs'
+import {resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {authentication,teacher,admin,fail,text,passwordHash,verifyPassword,startSession,safeUser} from './security.js'
+import {storeFile,sendAsset,cleanupUploads} from './files.js'
+
+export function createApp({db,bucket},options={}){
+ const app=express();app.disable('x-powered-by')
+ const origins=(process.env.CLIENT_ORIGINS||'http://127.0.0.1:5173,http://localhost:5173').split(',')
+ app.use(helmet({crossOriginResourcePolicy:{policy:'same-site'}}));app.use((req,res,next)=>{if(req.get('Origin')&&!origins.includes(req.get('Origin')))return res.status(403).json({error:'Origin not allowed.'});res.set('Cache-Control','no-store');next()});app.use(cors({origin:origins,credentials:true}));app.use(cookieParser());app.use(express.json({limit:'1mb'}));
+ const temp=resolve(options.uploadDir||fileURLToPath(new URL('../.uploads',import.meta.url)));mkdirSync(temp,{recursive:true});const upload=multer({dest:temp,limits:{fileSize:100*1024*1024,files:2,fields:10,fieldSize:1024*1024}})
+ const auth=authentication(db),users=db.collection('users'),lectures=db.collection('lectures'),courses=db.collection('courses'),applications=db.collection('applications'),enrollments=db.collection('enrollments')
+ app.get('/api/health',async(req,res)=>{await db.command({ping:1});res.json({status:'ok',service:'Community Learn Node API',database:'MongoDB',files:'GridFS',ai:'Flask gateway configured'})})
+ const authLimit=options.disableRateLimit?(req,res,next)=>next():rateLimit({windowMs:15*60*1000,limit:30,standardHeaders:'draft-8',legacyHeaders:false,message:{error:'Too many sign-in attempts. Try again in 15 minutes.'}})
+ app.use('/api/auth',authLimit)
+ app.post('/api/auth/signup',async(req,res)=>{const email=text(req.body.email,'Email',254).toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))fail(400,'Enter a valid email.');const password=text(req.body.password,'Password',128);if(password.length<8)fail(400,'Use a password of at least 8 characters.');const user={_id:randomUUID(),email,full_name:text(req.body.full_name,'Name',120),passwordHash:await passwordHash(password),role:'student',teacherStatus:'not-applied',profile:{},createdAt:new Date()};await users.insertOne(user);res.status(201).json(await startSession(db,user,res))})
+ app.post('/api/auth/login',async(req,res)=>{const email=text(req.body.email,'Email',254).toLowerCase(),password=text(req.body.password,'Password',128);const user=await users.findOne({email});if(!user||!await verifyPassword(password,user.passwordHash))fail(401,'Email or password is incorrect.');res.json(await startSession(db,user,res))})
+ app.get('/api/auth/me',auth,(req,res)=>res.json(safeUser(req.user)))
+ app.post('/api/auth/logout',auth,async(req,res)=>{await db.collection('sessions').deleteOne({_id:req.sessionId});res.clearCookie('ap_session',{path:'/'});res.json({status:'signed-out'})})
+ app.put('/api/profile',auth,async(req,res)=>{const profile={};for(const key of ['name','phone','background','exam'])profile[key]=text(req.body[key]||'',key,120,false);profile.interests=Array.isArray(req.body.interests)?req.body.interests.slice(0,20).map(v=>text(v,'Interest',80)):[];for(const key of ['marks10','marks12']){const value=req.body[key];if(value!==''&&value!=null){if(!Number.isFinite(Number(value))||Number(value)<0||Number(value)>100)fail(400,'Marks must be between 0 and 100.');profile[key]=Number(value)}}await users.updateOne({_id:req.user._id},{$set:{profile}});res.json({profile})})
+ app.get('/api/teacher/application',auth,async(req,res)=>res.json({application:await applications.findOne({userId:req.user._id},{projection:{_id:0}})}))
+ app.post('/api/teacher/application',auth,async(req,res)=>{if(req.user.teacherStatus==='approved')fail(409,'Your teacher account is already approved.');const data={userId:req.user._id,name:text(req.body.name,'Name',120),email:req.user.email,status:'pending',submittedAt:new Date(),feedback:''};for(const key of ['phone','qualification','institution','subject','bio','portfolio','sample'])data[key]=text(req.body[key],key,key==='bio'?1500:500);for(const key of ['portfolio','sample']){try{if(!['http:','https:'].includes(new URL(data[key]).protocol))throw Error()}catch{fail(400,'Portfolio and sample must be valid web links.')}}const years=Number(req.body.experience);if(!Number.isFinite(years)||years<0||years>60)fail(400,'Enter teaching experience from 0 to 60 years.');data.experience=years;await applications.updateOne({userId:req.user._id},{$set:data},{upsert:true});await users.updateOne({_id:req.user._id},{$set:{teacherStatus:'pending'}});res.json({application:data})})
+ app.get('/api/admin/applications',auth,admin,async(req,res)=>res.json({applications:await applications.find({}).sort({submittedAt:-1}).limit(200).toArray()}))
+ app.post('/api/admin/applications/:id/review',auth,admin,async(req,res)=>{if(!['approved','rejected'].includes(req.body.status))fail(400,'Choose approved or rejected.');const application=await applications.findOne({userId:req.params.id});if(!application)fail(404,'Application not found.');const feedback=text(req.body.feedback||'','Feedback',1500,false);await applications.updateOne({userId:req.params.id},{$set:{status:req.body.status,feedback,reviewedAt:new Date(),reviewedBy:req.user._id}});await users.updateOne({_id:req.params.id},{$set:{teacherStatus:req.body.status,role:req.body.status==='approved'?'teacher':'student'}});res.json({status:req.body.status})})
+ app.get('/api/teacher/courses',auth,teacher,async(req,res)=>res.json({courses:await courses.find(req.user.role==='admin'?{}:{ownerId:req.user._id}).toArray()}))
+ app.post('/api/teacher/courses',auth,teacher,async(req,res)=>{const course={_id:randomUUID(),ownerId:req.user._id,title:text(req.body.title,'Course title',120),access:req.body.access==='paid'?'paid':'free',createdAt:new Date()};await courses.insertOne(course);res.status(201).json(course)})
+ app.post('/api/teacher/courses/:id/access',auth,teacher,async(req,res)=>{const course=await courses.findOne({_id:req.params.id});if(!course)fail(404,'Course not found.');if(course.ownerId!==req.user._id&&req.user.role!=='admin')fail(403,'This course belongs to another teacher.');if(!['free','paid'].includes(req.body.access))fail(400,'Choose free or paid.');await courses.updateOne({_id:course._id},{$set:{access:req.body.access}});res.json({status:'updated'})})
+ app.post('/api/admin/enrollments',auth,admin,async(req,res)=>{const userId=text(req.body.userId,'Student ID',80),courseId=text(req.body.courseId,'Course ID',80);if(!await users.findOne({_id:userId})||!await courses.findOne({_id:courseId}))fail(404,'Student or course not found.');await enrollments.updateOne({userId,courseId},{$set:{userId,courseId,grantedBy:req.user._id,createdAt:new Date()}},{upsert:true});res.json({status:'enrolled'})})
+ async function owned(req){const lecture=await lectures.findOne({_id:req.params.id});if(!lecture)fail(404,'Lecture not found.');if(lecture.ownerId!==req.user._id&&req.user.role!=='admin')fail(403,'This lecture belongs to another teacher.');return lecture}
+ async function accessible(req){const record=await lectures.findOne({_id:req.params.id,published:{$ne:null}});if(!record?.published)fail(404,'Lecture is not published.');const course=await courses.findOne({_id:record.published.courseId});if(!course)fail(404,'Course not found.');if(course.access==='paid'&&course.ownerId!==req.user._id&&req.user.role!=='admin'&&!await enrollments.findOne({userId:req.user._id,courseId:course._id}))fail(403,'Enrollment is required to access this course.');return record.published}
+ function draftView(l){return {...l.draft,id:l._id,published:!!l.published}}
+ function quizValid(questions,complete=false){if(!Array.isArray(questions)||questions.length>25||(complete&&!questions.length))fail(400,'Use 1–25 questions for publication.');const seen=new Set();for(const q of questions){if(!q||typeof q.question!=='string'||q.question.length>2000||!Array.isArray(q.options)||q.options.length!==4||q.options.some(o=>typeof o!=='string'||o.length>2000)||!Number.isInteger(q.answer)||q.answer<0||q.answer>3)fail(400,'Each question needs four options and a valid answer.');if(complete){const key=q.question.trim().toLowerCase();if(!key||seen.has(key)||q.options.some(o=>!o.trim())||new Set(q.options.map(o=>o.trim().toLowerCase())).size!==4)fail(400,'Complete the quiz with unique questions and four distinct options.');seen.add(key)}}}
+ app.get('/api/teacher/lectures',auth,teacher,async(req,res)=>res.json({lectures:(await lectures.find(req.user.role==='admin'?{}:{ownerId:req.user._id}).sort({updatedAt:-1}).toArray()).map(draftView)}))
+ app.post('/api/teacher/lectures',auth,teacher,cleanupUploads,upload.fields([{name:'video',maxCount:1},{name:'notesFile',maxCount:1}]),async(req,res)=>{
+  let data;try{data=JSON.parse(req.body.lecture)}catch{fail(400,'Send lecture details as JSON in the lecture field.')}if(!data||typeof data!=='object'||Array.isArray(data))fail(400,'Invalid lecture details.')
+  const previous=data.id?await lectures.findOne({_id:String(data.id)}):null;if(data.id&&!previous)fail(404,'Draft not found.');if(previous&&previous.ownerId!==req.user._id&&req.user.role!=='admin')fail(403,'This lecture belongs to another teacher.');if(previous&&data.revision!==previous.draft.revision)fail(409,'This draft changed. Reload before saving.')
+  const draft={};for(const [key,max,required] of [['title',120,true],['course',120,true],['subject',100,false],['description',4000,false],['transcript',24000,false],['notes',60000,false]])draft[key]=text(data[key]||'',key,max,required)
+  draft.questions=data.questions||[];quizValid(draft.questions)
+  const ownerId=previous?.ownerId||req.user._id;let course=await courses.findOne({ownerId,title:draft.course});if(!course){course={_id:randomUUID(),ownerId,title:draft.course,access:'free',createdAt:new Date()};try{await courses.insertOne(course)}catch(e){if(e.code!==11000)throw e;course=await courses.findOne({ownerId,title:draft.course})}}
+  draft.courseId=course._id;draft.revision=(previous?.draft.revision||0)+1;draft.video=previous?.draft.video||null;draft.notesFile=previous?.draft.notesFile||null;const created=[]
+  try{
+   if(req.files?.video){draft.video=await storeFile(bucket,req.files.video[0],'video',ownerId);created.push(draft.video.id)}
+   if(req.files?.notesFile){draft.notesFile=await storeFile(bucket,req.files.notesFile[0],'notes',ownerId);created.push(draft.notesFile.id)}
+   draft.videoName=draft.video?.name||'';draft.updatedAt=new Date().toISOString();const id=previous?previous._id:randomUUID()
+   if(previous){const update=await lectures.updateOne({_id:id,'draft.revision':data.revision},{$set:{draft,updatedAt:new Date()}});if(!update.modifiedCount)fail(409,'This draft changed during upload. Reload it before saving.')}
+   else await lectures.insertOne({_id:id,ownerId,draft,published:null,createdAt:new Date(),updatedAt:new Date()})
+   res.json({...draft,id,published:!!previous?.published})
+  }catch(e){await Promise.all(created.map(id=>bucket.delete(id).catch(()=>{})));throw e}
+ })
+ app.post('/api/teacher/lectures/:id/publish',auth,teacher,async(req,res)=>{const record=await owned(req),draft=record.draft;if(req.body.reviewed!==true)fail(400,'Confirm your review before publishing.');if(req.body.revision!==draft.revision)fail(409,'Review the latest draft before publishing.');if(!draft.video||!draft.notes.trim())fail(400,'Add a video and notes before publishing.');quizValid(draft.questions,true);if(!await db.collection('assets.files').findOne({_id:draft.video.id}))fail(400,'The lecture video is missing. Upload it again.');const published={...draft,id:record._id,publishedAt:new Date().toISOString()};const result=await lectures.updateOne({_id:record._id,'draft.revision':draft.revision},{$set:{published}});if(!result.matchedCount)fail(409,'The draft changed. Review it again.');res.json({status:'published',revision:draft.revision})})
+ app.post('/api/teacher/lectures/:id/unpublish',auth,teacher,async(req,res)=>{const record=await owned(req);await lectures.updateOne({_id:record._id},{$set:{published:null}});res.json({status:'draft'})})
+ app.get('/api/teacher/lectures/:id/video',auth,teacher,async(req,res)=>sendAsset(req,res,db,bucket,(await owned(req)).draft.video?.id))
+ app.get('/api/teacher/lectures/:id/notes-file',auth,teacher,async(req,res)=>sendAsset(req,res,db,bucket,(await owned(req)).draft.notesFile?.id,true))
+ app.get('/api/student/lectures',auth,async(req,res)=>{const grants=await enrollments.find({userId:req.user._id}).toArray();const filter=req.user.role==='admin'?{}:{$or:[{access:'free'},{ownerId:req.user._id},{_id:{$in:grants.map(g=>g.courseId)}}]};const allowed=(await courses.find(filter).toArray()).map(c=>c._id);const records=await lectures.find({published:{$ne:null},'published.courseId':{$in:allowed}}).sort({updatedAt:-1}).toArray();res.json({lectures:records.map(record=>{const d=record.published;return {id:record._id,title:d.title,course:d.course,courseId:d.courseId,subject:d.subject,description:d.description,notes:d.notes,revision:d.revision,publishedAt:d.publishedAt,questions:d.questions.map(q=>({question:q.question,options:q.options})),videoUrl:`/student/lectures/${record._id}/video`,notesFileUrl:d.notesFile?`/student/lectures/${record._id}/notes-file`:null}})})})
+ app.get('/api/student/lectures/:id/video',auth,async(req,res)=>sendAsset(req,res,db,bucket,(await accessible(req)).video?.id))
+ app.get('/api/student/lectures/:id/notes-file',auth,async(req,res)=>sendAsset(req,res,db,bucket,(await accessible(req)).notesFile?.id,true))
+ app.get('/api/student/lectures/:id/notes',auth,async(req,res)=>{const d=await accessible(req);res.type('text/markdown').attachment('lecture-notes.md').send(d.notes)})
+ app.post('/api/student/lectures/:id/quiz',auth,async(req,res)=>{const d=await accessible(req);if(req.body.revision!==d.revision)fail(409,'This lecture changed. Refresh before submitting.');const answers=req.body.answers;if(!Array.isArray(answers)||answers.length!==d.questions.length||answers.some(a=>!Number.isInteger(a)||a<0||a>3))fail(400,'Answer each question.');const keys=d.questions.map(q=>q.answer),score=answers.filter((a,i)=>a===keys[i]).length;await db.collection('quizAttempts').insertOne({userId:req.user._id,lectureId:req.params.id,revision:d.revision,answers,score,total:keys.length,createdAt:new Date()});res.json({score,total:keys.length,answers:keys})})
+ const callAI=options.aiRequest||aiRequest
+ const aiLimit=options.disableRateLimit?(req,res,next)=>next():rateLimit({windowMs:60000,limit:12,message:{error:'Please wait a minute before requesting more AI help.'}})
+ app.post('/api/teacher/resources',auth,teacher,aiLimit,async(req,res)=>{
+  const transcript=text(req.body.transcript,'Transcript',24000)
+  const result=await callAI('/teacher/resources',{transcript})
+  if(typeof result.notes!=='string'||result.notes.length>60000)fail(502,'AI returned invalid notes. Please retry.')
+  quizValid(result.questions,result.status!=='partial');res.json(result)
+ })
+ app.post('/api/teacher/transcribe',auth,teacher,aiLimit,cleanupUploads,upload.single('video'),async(req,res)=>{
+  if(!req.file)fail(400,'Choose a lecture video.')
+  const form=new FormData();form.append('video',await openAsBlob(req.file.path),req.file.originalname)
+  res.json(await callAI('/teacher/transcribe',form))
+ })
+ app.post('/api/student/general-chat',auth,aiLimit,async(req,res)=>{
+  const question=text(req.body.question,'Question',2000)
+  const result=await callAI('/internal/general-chat',{question})
+  if(typeof result.answer!=='string'||!result.answer.trim()||result.answer.length>6000)fail(502,'AI returned an invalid answer. Please retry.')
+  res.json({answer:result.answer,status:'general',scope:'general',sources:[],provider:result.provider})
+ })
+ const photoUpload=multer({dest:temp,limits:{fileSize:5*1024*1024,files:1,fields:3,fieldSize:4000}})
+ for(const operation of ['chat','photo-chat','image-question']){
+  app.post('/api/student/lectures/:id/'+operation,auth,aiLimit,async(req,res,next)=>{await accessible(req);next()},cleanupUploads,...(operation==='chat'?[]:[photoUpload.single('image')]),async(req,res)=>{
+   const lecture=await accessible(req)
+   if(String(req.body.revision)!==String(lecture.revision))fail(409,'This lecture changed. Refresh before asking again.')
+   const question=text(req.body.question||'','Question',2000,operation==='chat')
+   // Only server-owned published context is sent; never browser sources or quiz keys.
+   const context={transcript:lecture.transcript||'',notes:lecture.notes||''}
+   const body=operation==='chat'?{question,lecture:context}:await imageForm(req.file,question,context)
+   const result=await callAI('/internal/lecture/'+operation,body)
+   const current=await accessible(req)
+   if(current.revision!==lecture.revision)fail(409,'This lecture changed while answering. Refresh and ask again.')
+   res.json({...result,lecture_id:req.params.id,revision:lecture.revision})
+  })
+ }
+ app.use((req,res)=>res.status(404).json({error:'Endpoint not found.'}))
+ app.use((error,req,res,next)=>{if(res.headersSent)return next(error);let status=error.status||500,message=error.message;if(error.code===11000){status=409;message='An account or course with those details already exists.'}if(error instanceof multer.MulterError){status=400;message=error.code==='LIMIT_FILE_SIZE'?'Video must be under 100 MB.': 'Invalid upload. Send one video and one notes file.'}if(status>=500)console.error(error.name);res.status(status).json({error:status===503?message:status>=500?'The backend could not complete the request. Please retry.':message})})
+ return app
+}

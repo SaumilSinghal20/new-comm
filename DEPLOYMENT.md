@@ -1,0 +1,45 @@
+# Community Learn deployment handoff
+
+This archive contains source code, not a database backup. Existing local users, lectures and videos are not included. Create demo accounts and upload your demo lectures after deployment, or separately migrate the local MongoDB database.
+
+## Secrets
+Real .env files are deliberately excluded from this ZIP and ignored by Git. Enter their values directly in hosting environment settings. Never put passwords or API keys into VITE_* variables. The local server/.env.atlas.local file contains your tested Atlas connection but is NOT in this archive. The local ai_service/.env contains your AI provider settings and is NOT in this archive. Rotate credentials previously shared in chat before using the deployed demo.
+
+## Node backend on Render
+Use repository root as the service root (server has a parent-directory dependency).
+Build: npm ci && npm --prefix server ci
+Start: npm --prefix server start
+Node: 22.12 or later.
+Environment:
+- NODE_ENV=production
+- HOST=0.0.0.0
+- MONGODB_URI: your Atlas connection, with password URL-encoded
+- MONGODB_DB=communitylearn
+- CLIENT_ORIGINS=https://YOUR-FRONTEND.vercel.app (no trailing slash)
+- FLASK_URL=https://YOUR-FLASK.onrender.com
+- AI_SERVICE_TOKEN: generate a long random secret and use the same value in Flask
+Allow the backend service's outbound addresses in Atlas Network Access. PORT is supplied by Render.
+
+## Flask on Render
+Use repository root as service root.
+Build: pip install -r ai_service/requirements.txt gunicorn
+Start: gunicorn ai_service.app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 240
+Environment:
+- AI_DEV_MODE=false
+- AI_SERVICE_TOKEN: same value as Node
+- AI_PROVIDER=groq
+- GROQ_API_KEY: your private provider key
+- GROQ_MODEL=openai/gpt-oss-20b
+- GROQ_TRANSCRIPTION_MODEL=whisper-large-v3-turbo
+- GROQ_LOCAL_FALLBACK=false
+- ALLOW_CLOUD_FALLBACK=false
+This is the current full AI dependency set; it includes heavy local-model libraries and has NOT been validated on Render's free memory limit. Cloud deployment may require slimming dependencies or additional hosting capacity. Local Ollama, downloaded embedding models, OCR/vision and Whisper fallbacks do not transfer with this ZIP. Image/diagram and retrieval features must be tested separately; do not assume all local AI features work on free hosting.
+
+## React on Vercel
+Framework: Vite. Root: repository root. Build: npm run build. Output: dist.
+Set VITE_CONTENT_API_URL=/api. Leave VITE_API_URL unset so production auth uses the frontend origin.
+IMPORTANT: before deployment, edit vercel.json and replace the old /api/index.py rewrite destination with https://YOUR-NODE.onrender.com/api/$1. Keep the /index.html fallback. This sends API calls to Node through the same frontend origin and avoids cross-site cookie problems. The api/ Python directory is a legacy placeholder, not the current Node backend.
+Never configure the browser to contact Flask directly; Node supplies internal authentication.
+
+## Verify after deployment
+Sign up, sign in, create a teacher application, approve it, upload and publish a short video, open it as a student, and test notes, quizzes, lecture chat and General AI help. To create an administrator, run npm --prefix server run admin -- YOUR-EXISTING-ACCOUNT-EMAIL in an environment with the Atlas settings loaded. Free hosting may sleep, AI quotas apply, and online deployment has not been tested by this archive creation.

@@ -1,0 +1,11 @@
+import {useEffect,useState} from 'react'
+import PhotoQuestion from './PhotoQuestion'
+export default function QuestionPhotoInput({lecture,disabled,onChange}){
+ const [mode,setMode]=useState('vision')
+ return <div><div className="photo-mode-tabs" role="group" aria-label="Photo question mode">{[['vision','Handwriting & diagrams'],['text','Text reader (review first)']].map(([key,label])=><button type="button" className="outline-button" aria-pressed={mode===key} disabled={disabled} key={key} onClick={()=>{if(mode===key)return;setMode(key);onChange({attached:false,text:'',ready:true})}}>{label}</button>)}</div>{mode==='vision'?<VisionUpload disabled={disabled} onChange={onChange}/>:<PhotoQuestion lecture={lecture} disabled={disabled} onChange={onChange}/>}</div>
+}
+function VisionUpload({disabled,onChange}){
+ const [file,setFile]=useState(null),[url,setUrl]=useState(''),[error,setError]=useState('')
+ useEffect(()=>{if(!file){setUrl('');return}const preview=URL.createObjectURL(file);setUrl(preview);return()=>URL.revokeObjectURL(preview)},[file])
+ return <div className="photo-question"><label className="chat-attach-button">＋ Add handwriting or diagram<input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Upload handwritten question or diagram" disabled={disabled} onChange={e=>{const photo=e.target.files[0];e.target.value='';if(!photo)return;if(!['image/jpeg','image/png','image/webp'].includes(photo.type)||photo.size>5*1024*1024){setError('Choose JPG, PNG or WebP up to 5 MB.');return}setFile(photo);setError('');onChange({attached:true,text:'',ready:true,file:photo})}}/></label>{url&&<div className="photo-review"><img src={url} alt="Handwritten question or diagram to explain"/><div><b>{file.name}</b><p>Ready to explain directly. Add an optional question below, then press Ask.</p><button type="button" className="outline-button" disabled={disabled} onClick={()=>{setFile(null);onChange({attached:false,text:'',ready:true})}}>Remove photo</button></div></div>}{error&&<p role="alert">{error}</p>}<small>Handwriting, equations, arrows and diagram labels · one JPG, PNG or WebP · 5 MB / 12 megapixels maximum.</small><small>Processed on this computer. Include the full question and clear labels. Check the model’s interpretation: unclear details may need a clearer photo.</small></div>
+}

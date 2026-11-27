@@ -1,0 +1,27 @@
+{
+  "name": "communitylearn-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "admin": "node scripts/admin.js",
+    "test:ai": "node scripts/check-ai.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "community-learn": "file:..",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.0",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.2.0",
+    "helmet": "^8.1.0",
+    "mongodb": "^7.0.0",
+    "multer": "^2.0.2",
+    "undici": "^7.30.2"
+  }
+}
