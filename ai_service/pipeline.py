@@ -6,6 +6,7 @@ import re
 import threading
 from functools import lru_cache
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
 
 log = logging.getLogger(__name__)
 MODEL = 'sentence-transformers/all-MiniLM-L6-v2'
@@ -80,17 +81,37 @@ def generate(task, source, validate, *, grounded=True):
             raise Unavailable('Cloud generator requires HTTPS.')
         providers.append(('cloud', base.rstrip('/')+'/chat/completions',
                           {'model': os.environ['LLM_MODEL'], 'messages': messages, 'response_format': {'type': 'json_object'}}, os.environ['LLM_API_KEY']))
+    failure = 'No generator is configured. Check AI_PROVIDER and the server provider settings.'
     for name, url, body, key in providers:
         try:
             result = post_json(url, body, key)
+            if name != 'ollama' and result.get('choices', [{}])[0].get('finish_reason') == 'length':
+                raise Unavailable('The AI response reached its output limit. Try a shorter transcript section.')
             text = result['message']['content'] if name == 'ollama' else result['choices'][0]['message']['content']
             data = json.loads(text)
             validate(data)
             return data, name
         except Exception as exc:
             # Never log prompts, student answers, API keys or raw provider response bodies.
-            log.warning('Generator %s failed: %s', name, type(exc).__name__)
-    raise Unavailable('No generator returned a valid response.')
+            if isinstance(exc, HTTPError):
+                reason = {401: 'The AI provider rejected its API key. Ask the administrator to update it.',
+                          403: 'The AI provider denied access. Check model and account permissions.',
+                          404: 'The configured AI model or endpoint was not found.',
+                          429: 'The AI provider rate limit or quota was reached. Wait and retry, or check provider usage.',
+                          400: 'The AI provider rejected the request. Check the model settings or try a shorter transcript.'}
+                failure = reason.get(exc.code, 'The AI provider is temporarily unavailable. Please retry later.')
+                log.warning('Generator %s failed: HTTP %s', name, exc.code)
+            else:
+                if isinstance(exc, Unavailable):
+                    failure = str(exc)
+                elif isinstance(exc, (TimeoutError, URLError)):
+                    failure = 'The AI provider could not be reached or timed out. Please retry later.'
+                elif isinstance(exc, (ValueError, KeyError, TypeError, IndexError)):
+                    failure = 'The AI response did not contain valid notes and quiz data. Retry generation or use a shorter transcript section.'
+                else:
+                    failure = 'Generation failed unexpectedly. Ask the administrator to check the AI service logs.'
+                log.warning('Generator %s failed: %s', name, type(exc).__name__)
+    raise Unavailable(failure)
 
 def validate_resources(data):
     if not isinstance(data, dict) or not isinstance(data.get('notes'), str) or not data['notes'].strip():
@@ -121,10 +142,10 @@ def resources(transcript):
     try:
         data, provider = generate(task, transcript, validate_resources)
         return {**data, 'status': 'draft', 'provider': provider, 'review_required': True}
-    except Unavailable:
+    except Unavailable as exc:
         return {'notes': 'TRANSCRIPT EXCERPT — NOT AI-GENERATED NOTES\n\n'+transcript,
                 'questions': [], 'status': 'partial', 'provider': 'transcript-fallback', 'review_required': True,
-                'warning': 'Generation unavailable. The transcript is preserved; write a quiz manually or retry later.'}
+                'warning': str(exc)+' The transcript is preserved; you can retry or write the quiz manually.'}
 
 _asr_lock = threading.Lock()
 @lru_cache(maxsize=2)
