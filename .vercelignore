@@ -15,3 +15,10 @@ __pycache__
 !.env.*.example
 *.pem
 *.key
+
+# Vercel hosts only the Vite frontend. Backends run on Render.
+/api/
+/ai_service/
+/server/
+/requirements.txt
+/.venv-ai/

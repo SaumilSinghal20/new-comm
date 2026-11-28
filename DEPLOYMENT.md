@@ -43,3 +43,6 @@ Never configure the browser to contact Flask directly; Node supplies internal au
 
 ## Verify after deployment
 Sign up, sign in, create a teacher application, approve it, upload and publish a short video, open it as a student, and test notes, quizzes, lecture chat and General AI help. To create an administrator, run npm --prefix server run admin -- YOUR-EXISTING-ACCOUNT-EMAIL in an environment with the Atlas settings loaded. Free hosting may sleep, AI quotas apply, and online deployment has not been tested by this archive creation.
+
+## Vercel Python function size error
+The root .vercelignore excludes api/, ai_service/, server/ and requirements.txt from Vercel. These services run separately on Render. Keep the Vercel project framework set to Vite and deploy the latest main commit with its root directory at the repository root. If retrying a failed deployment, use the latest commit and disable the existing build cache.
