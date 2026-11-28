@@ -46,3 +46,8 @@ Sign up, sign in, create a teacher application, approve it, upload and publish a
 
 ## Vercel Python function size error
 The root .vercelignore excludes api/, ai_service/, server/ and requirements.txt from Vercel. These services run separately on Render. Keep the Vercel project framework set to Vite and deploy the latest main commit with its root directory at the repository root. If retrying a failed deployment, use the latest commit and disable the existing build cache.
+
+## Optional Gemini text fallback
+In the Render Flask service only, set GEMINI_FALLBACK_ENABLED=true, GEMINI_API_KEY to your Google AI Studio key, and GEMINI_MODEL=gemini-3.5-flash-lite (or a compatible model available to your account). Keep AI_PROVIDER=groq. Save and redeploy. Never put the key in Vercel or GitHub.
+Groq is tried first; failures or invalid responses trigger Gemini before optional local fallback. Google receives the same lecture/question text and grounding instructions. Successful Groq requests do not contact Google. Both providers must pass existing output validation; teacher review is still required. If both fail, transcript-only notes remain labeled and no quiz is fabricated. Each cloud attempt has a 90-second timeout; fallback improves availability, not guaranteed latency.
+This fallback covers notes, quizzes, lecture text answers and General AI help. It does not add Gemini audio transcription or photo interpretation. Free model access and quota depend on your Google account; verify them in AI Studio. To disable, set GEMINI_FALLBACK_ENABLED=false.
