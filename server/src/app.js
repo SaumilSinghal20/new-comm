@@ -1,3 +1,4 @@
+import {chatHistory} from './chatHistory.js'
 import {aiRequest, imageForm} from './flask.js'
 import {openAsBlob} from 'node:fs'
 import express from 'express'
@@ -80,11 +81,12 @@ export function createApp({db,bucket},options={}){
  })
  app.post('/api/student/general-chat',auth,aiLimit,async(req,res)=>{
   const question=text(req.body.question,'Question',2000)
-  const result=await callAI('/internal/general-chat',{question})
+  const history=chatHistory(req.body.history)
+  const result=await callAI('/internal/general-chat',{question,...(history?{history}:{})})
   if(typeof result.answer!=='string'||!result.answer.trim()||result.answer.length>6000)fail(502,'AI returned an invalid answer. Please retry.')
   res.json({answer:result.answer,status:'general',scope:'general',sources:[],provider:result.provider})
  })
- const photoUpload=multer({dest:temp,limits:{fileSize:5*1024*1024,files:1,fields:3,fieldSize:4000}})
+ const photoUpload=multer({dest:temp,limits:{fileSize:5*1024*1024,files:1,fields:4,fieldSize:100000}})
  for(const operation of ['chat','photo-chat','image-question']){
   app.post('/api/student/lectures/:id/'+operation,auth,aiLimit,async(req,res,next)=>{await accessible(req);next()},cleanupUploads,...(operation==='chat'?[]:[photoUpload.single('image')]),async(req,res)=>{
    const lecture=await accessible(req)
@@ -92,7 +94,9 @@ export function createApp({db,bucket},options={}){
    const question=text(req.body.question||'','Question',2000,operation==='chat')
    // Only server-owned published context is sent; never browser sources or quiz keys.
    const context={transcript:lecture.transcript||'',notes:lecture.notes||''}
-   const body=operation==='chat'?{question,lecture:context}:await imageForm(req.file,question,context)
+   const history=chatHistory(req.body.history)
+   const body=operation==='chat'?{question,lecture:context,...(history?{history}:{})}:await imageForm(req.file,question,context)
+   if(operation!=='chat'&&history)body.append('history',JSON.stringify(history))
    const result=await callAI('/internal/lecture/'+operation,body)
    const current=await accessible(req)
    if(current.revision!==lecture.revision)fail(409,'This lecture changed while answering. Refresh and ask again.')

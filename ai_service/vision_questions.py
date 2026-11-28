@@ -51,7 +51,7 @@ def validate_interpretation(data):
     if not isinstance(uncertainties,list) or len(uncertainties)>12 or any(not isinstance(x,str) or len(x)>300 for x in uncertainties):raise ValueError('Invalid uncertainty response')
     if data['readable'] and not (data['question'].strip() or data['observations'].strip()):raise ValueError('Empty image interpretation')
 
-def answer_photo(file,lecture,prompt=''):
+def answer_photo(file,lecture,prompt='',history=None):
     photo=decode_photo(file)
     if not _lock.acquire(blocking=False):raise Unavailable('Another photo explanation is running. Please try again when it finishes.')
     try:
@@ -64,7 +64,7 @@ def answer_photo(file,lecture,prompt=''):
             return {'status':'needs-clarification','answer':'I cannot read all the details reliably. Please send a clearer crop or type the unclear symbols and labels before I explain.',
                     'sources':[],'interpretation':interpretation,'vision_model':os.getenv('VISION_MODEL','qwen3-vl:2b-instruct')}
         question=json.dumps({'student_question':prompt,'question_read_from_photo':interpretation['question'],'visible_diagram_and_values':interpretation['observations'],'image_reader_caveats':interpretation['uncertainties']})
-        result=answer_lecture(question,lecture)
+        result=answer_lecture(question,lecture,history)
         return {**result,'image_warning':'Check the photo interpretation and any caveats before relying on the explanation.' if interpretation['uncertainties'] else '', 'interpretation':interpretation,'vision_model':os.getenv('VISION_MODEL','qwen3-vl:2b-instruct')}
     finally:
         _lock.release()

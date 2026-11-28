@@ -119,7 +119,8 @@ def create_app():
     @app.post('/internal/general-chat')
     def general_chat():
         from .lecture_chat import answer_general
-        return jsonify(answer_general(text_input(body(), 'question', 2000)))
+        data=body()
+        return jsonify(answer_general(text_input(data, 'question', 2000), data.get('history')))
 
     @app.post('/internal/lecture/<operation>')
     def internal_lecture(operation):
@@ -137,7 +138,7 @@ def create_app():
             if not isinstance(lecture.get(key, ''), str) or len(lecture.get(key, '')) > 100000:
                 raise ValueError('Invalid lecture context.')
         if operation == 'chat':
-            return jsonify(answer_lecture(text_input(data, 'question', 2000), lecture))
+            return jsonify(answer_lecture(text_input(data, 'question', 2000), lecture, data.get('history')))
         files = request.files.getlist('image')
         if len(files) != 1:
             raise ValueError('Upload one question photo.')
@@ -147,7 +148,9 @@ def create_app():
             question = data.get('question', '')
             if not isinstance(question, str) or len(question) > 2000:
                 raise ValueError('Question must be under 2,000 characters.')
-            return jsonify(answer_photo(files[0], lecture, question))
+            history=data.get('history')
+            if isinstance(history,str): history=json.loads(history)
+            return jsonify(answer_photo(files[0], lecture, question, history))
         return jsonify(error='Unknown operation'), 404
 
     from .lectures import lecture_routes
