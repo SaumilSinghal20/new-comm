@@ -1,4 +1,4 @@
-const base=(import.meta.env.VITE_CONTENT_API_URL||'http://127.0.0.1:4000/api').replace(/\/$/,'')
+const base=(import.meta.env.VITE_CONTENT_API_URL||(import.meta.env.PROD?'/api':'http://127.0.0.1:4000/api')).replace(/\/$/,'')
 export const contentUrl=path=>base+path
 export async function contentApi(path,{body,method,timeout=960000}={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout)
