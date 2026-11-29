@@ -1,0 +1,6 @@
+import {useEffect,useState} from 'react'
+import {contentApi} from './contentApi'
+export default function EnrollmentAdmin(){const [courses,setCourses]=useState([]),[email,setEmail]=useState(''),[courseId,setCourseId]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
+ useEffect(()=>{contentApi('/teacher/courses').then(d=>setCourses(d.courses)).catch(e=>setMessage(e.message))},[])
+ return <form className="t-panel" onSubmit={async e=>{e.preventDefault();setBusy(true);try{await contentApi('/admin/enrollments',{body:{email,courseId}});setMessage('Full-course access granted. The student can refresh their course library.')}catch(e){setMessage(e.message)}finally{setBusy(false)}}}><h2>Grant full-course access</h2><p>Use after verifying a purchase or approving demo access. This does not charge the student.</p><label>Registered student email<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Course folder<select required value={courseId} onChange={e=>setCourseId(e.target.value)}><option value="">Choose course</option>{courses.map(c=><option value={c._id} key={c._id}>{c.title}</option>)}</select></label><button className="t-button" disabled={busy}>Grant access</button>{message&&<p role="status">{message}</p>}</form>
+}
