@@ -7,6 +7,7 @@ import threading
 from functools import lru_cache
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
+from .provider_retry import open_with_retry
 
 log = logging.getLogger(__name__)
 MODEL = 'sentence-transformers/all-MiniLM-L6-v2'
@@ -50,7 +51,9 @@ def post_json(url, body, key=None):
     if key:
         headers['Authorization'] = 'Bearer ' + key
     request = Request(url, data=json.dumps(body).encode(), headers=headers)
-    with urlopen(request, timeout=90 if url.startswith(('https://api.groq.com/', 'https://generativelanguage.googleapis.com/')) else int(os.getenv('GENERATION_TIMEOUT_SECONDS', '300'))) as response:
+    cloud = url.startswith(('https://api.groq.com/', 'https://generativelanguage.googleapis.com/'))
+    response = open_with_retry(urlopen, request) if cloud else urlopen(request, timeout=int(os.getenv('GENERATION_TIMEOUT_SECONDS', '300')))
+    with response:
         raw = response.read(2_000_001)
         if len(raw) > 2_000_000:
             raise ValueError('Provider response too large')
@@ -106,6 +109,10 @@ def generate(task, source, validate, *, grounded=True):
                           429: 'The AI provider rate limit or quota was reached. Wait and retry, or check provider usage.',
                           400: 'The AI provider rejected the request. Check the model settings or try a shorter transcript.'}
                 failure = reason.get(exc.code, 'The AI provider is temporarily unavailable. Please retry later.')
+                if exc.code == 429 and getattr(exc, 'daily_quota', False):
+                    failure = 'The AI provider daily quota is exhausted or this model has no available quota. Short waits cannot reset it. Check provider usage or try after the quota resets.'
+                elif exc.code == 429 and getattr(exc, 'retry_seconds', None) is not None:
+                    failure = f'The AI provider is rate-limited. Retry in at least {max(1, int(exc.retry_seconds)+1)} seconds. Your work is saved.'
                 log.warning('Generator %s failed: HTTP %s', name, exc.code)
             else:
                 if isinstance(exc, Unavailable):

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from uuid import uuid4
 from urllib.request import Request, urlopen
+from .provider_retry import open_with_retry
 
 
 def transcribe_groq(path):
@@ -27,7 +28,7 @@ def transcribe_groq(path):
     req = Request('https://api.groq.com/openai/v1/audio/transcriptions', data=b''.join(parts),
                   headers={'Authorization': 'Bearer '+key, 'User-Agent': 'CommunityLearn/1.0',
                            'Content-Type': 'multipart/form-data; boundary='+boundary})
-    with urlopen(req, timeout=120) as response:
+    with open_with_retry(urlopen, req, timeout=120, budget=180) as response:
         raw = response.read(2_000_001)
         if len(raw) > 2_000_000:
             raise ValueError('Transcription response too large')
