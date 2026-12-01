@@ -38,10 +38,10 @@ def retry_hint(error):
     finite=[max(0,d) for d in delays if math.isfinite(d)]
     return (max(finite) if finite else None),permanent
 
-def open_with_retry(opener, request, *, timeout=60, budget=85):
+def open_with_retry(opener, request, *, timeout=60, budget=85, max_attempts=3, max_wait=20):
     deadline=time.monotonic()+budget
     waited=0
-    for attempt in range(3):
+    for attempt in range(max_attempts):
         remaining=deadline-time.monotonic()
         if remaining<=0: raise TimeoutError('Provider request time budget exhausted')
         try:
@@ -52,10 +52,10 @@ def open_with_retry(opener, request, *, timeout=60, budget=85):
             # Safe metadata only, for the caller's user-facing message.
             error.daily_quota=permanent
             error.retry_seconds=delay
-            if permanent or attempt==2: raise
+            if permanent or attempt==max_attempts-1: raise
             wait=(delay if delay is not None else 2*(2**attempt))+random.uniform(0,0.5)
             # A long requested delay is not shortened: let the caller fall back instead.
-            if wait>20-waited or wait+1>=deadline-time.monotonic(): raise
+            if wait>max_wait-waited or wait+1>=deadline-time.monotonic(): raise
             error.close()
             time.sleep(wait)
             waited+=wait

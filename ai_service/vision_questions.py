@@ -52,6 +52,8 @@ def validate_interpretation(data):
     if data['readable'] and not (data['question'].strip() or data['observations'].strip()):raise ValueError('Empty image interpretation')
 
 def answer_photo(file,lecture,prompt='',history=None):
+    if os.getenv('RENDER'):
+        raise Unavailable('Handwriting and diagram analysis is not available on this hosted service yet. Type the question, including diagram labels and values, to get lecture-based help.')
     photo=decode_photo(file)
     if not _lock.acquire(blocking=False):raise Unavailable('Another photo explanation is running. Please try again when it finishes.')
     try:

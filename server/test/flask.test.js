@@ -16,3 +16,10 @@ test('Flask adapter preserves multipart video, image, filenames and fields',asyn
   }
  }finally{if(previous.url===undefined)delete process.env.FLASK_URL;else process.env.FLASK_URL=previous.url;if(previous.token===undefined)delete process.env.AI_SERVICE_TOKEN;else process.env.AI_SERVICE_TOKEN=previous.token;server.closeAllConnections();await new Promise(r=>server.close(r))}
 })
+
+test('Flask host error pages return actionable errors rather than JSON syntax failures',async()=>{
+ const server=createServer((req,res)=>{res.writeHead(504,{'Content-Type':'text/plain'});res.end('An error occurred')}).listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r))
+ const previous={url:process.env.FLASK_URL,token:process.env.AI_SERVICE_TOKEN};process.env.FLASK_URL='http://127.0.0.1:'+server.address().port;process.env.AI_SERVICE_TOKEN='test-only'
+ try{await assert.rejects(aiRequest('/internal/general-chat',{question:'Hi'}),e=>e.status===503&&e.message.includes('error page'))}
+ finally{if(previous.url===undefined)delete process.env.FLASK_URL;else process.env.FLASK_URL=previous.url;if(previous.token===undefined)delete process.env.AI_SERVICE_TOKEN;else process.env.AI_SERVICE_TOKEN=previous.token;server.closeAllConnections();await new Promise(r=>server.close(r))}
+})

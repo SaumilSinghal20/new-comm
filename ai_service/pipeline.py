@@ -17,6 +17,9 @@ class Unavailable(Exception):
 
 @lru_cache(maxsize=1)
 def encoder():
+    backend=os.getenv('EMBEDDING_BACKEND', 'keyword' if os.getenv('RENDER') or os.getenv('AI_PROVIDER')=='groq' else 'minilm')
+    if backend=='keyword':
+        raise Unavailable('Lightweight keyword retrieval selected.')
     from sentence_transformers import SentenceTransformer
     return SentenceTransformer(os.getenv('EMBEDDING_MODEL', MODEL), local_files_only=True, trust_remote_code=False)
 
@@ -52,7 +55,7 @@ def post_json(url, body, key=None):
         headers['Authorization'] = 'Bearer ' + key
     request = Request(url, data=json.dumps(body).encode(), headers=headers)
     cloud = url.startswith(('https://api.groq.com/', 'https://generativelanguage.googleapis.com/'))
-    response = open_with_retry(urlopen, request) if cloud else urlopen(request, timeout=int(os.getenv('GENERATION_TIMEOUT_SECONDS', '300')))
+    response = open_with_retry(urlopen, request, timeout=15, budget=20, max_attempts=2, max_wait=3) if cloud else urlopen(request, timeout=int(os.getenv('GENERATION_TIMEOUT_SECONDS', '300')))
     with response:
         raw = response.read(2_000_001)
         if len(raw) > 2_000_000:
