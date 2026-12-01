@@ -33,6 +33,14 @@ def chunks(text, size=180, overlap=30):
         words = text.split()
         return [' '.join(words[i:i+size]) for i in range(0, len(words), size-overlap)]
 
+def search_terms(value):
+    aliases = {'diff':'difference','bw':'between','b/w':'between',
+               'integrate':'integration','integral':'integration','integrals':'integration',
+               'differentiate':'differentiation','derivative':'differentiation','derivatives':'differentiation'}
+    stop = set('a an the is are was were what how why can could would should please explain me we you i of in on to for and or between difference does do it this that'.split())
+    words = (aliases.get(w,w) for w in re.findall(r'\w+', value.lower()))
+    return {w for w in words if w not in stop}
+
 def retrieve(query, passages, limit=4):
     if not passages:
         return [], 'none'
@@ -43,8 +51,8 @@ def retrieve(query, passages, limit=4):
         scores = [float(v @ q) for v in vectors]
         mode = 'minilm'
     except Exception:
-        terms = set(re.findall(r'\w+', query.lower()))
-        scores = [len(terms & set(re.findall(r'\w+', p.lower()))) / max(len(terms), 1) for p in passages]
+        terms = search_terms(query)
+        scores = [len(terms & search_terms(p)) / max(len(terms), 1) for p in passages]
         mode = 'keyword-fallback'
     ranked = sorted(enumerate(scores), key=lambda item: item[1], reverse=True)
     return [{'chunk': i, 'text': passages[i], 'score': score} for i, score in ranked[:limit] if score > 0], mode
