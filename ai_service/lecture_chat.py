@@ -59,8 +59,8 @@ def answer_lecture(question, lecture, history=None):
         data,provider=generate(task,json.dumps({'question':question,'history':history,'passages':passages}),validate)
         if not data['covered']:return {**missing,'retrieval':mode,'provider':provider}
         return {'answer':data['answer'],'status':'answered','provider':provider,'retrieval':mode,'sources':[p for p in passages if p['id'] in data['citations']]}
-    except Unavailable:
-        return {'answer':'The explanation model is unavailable. Here are matching lecture excerpts to help you study; these are not an AI-generated answer.',
+    except Unavailable as exc:
+        return {'answer':'The explanation model is unavailable. '+(str(exc) or 'Please retry later.')+' Here are matching lecture excerpts to help you study; these are not an AI-generated answer.',
                 'status':'retrieval-only','retrieval':mode,'sources':passages}
 
 

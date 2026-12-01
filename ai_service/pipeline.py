@@ -102,6 +102,7 @@ def generate(task, source, validate, *, grounded=True):
         providers.append(('cloud', base.rstrip('/')+'/chat/completions',
                           {'model': os.environ['LLM_MODEL'], 'messages': messages, 'response_format': {'type': 'json_object'}}, os.environ['LLM_API_KEY']))
     failure = 'No generator is configured. Check AI_PROVIDER and the server provider settings.'
+    failures = []
     for name, url, body, key in providers:
         try:
             result = post_json(url, body, key)
@@ -131,11 +132,12 @@ def generate(task, source, validate, *, grounded=True):
                 elif isinstance(exc, (TimeoutError, URLError)):
                     failure = 'The AI provider could not be reached or timed out. Please retry later.'
                 elif isinstance(exc, (ValueError, KeyError, TypeError, IndexError)):
-                    failure = 'The AI response did not contain valid notes and quiz data. Retry generation or use a shorter transcript section.'
+                    failure = 'The AI response was incomplete or had an invalid format. Please retry.'
                 else:
                     failure = 'Generation failed unexpectedly. Ask the administrator to check the AI service logs.'
                 log.warning('Generator %s failed: %s', name, type(exc).__name__)
-    raise Unavailable(failure)
+            failures.append(name.capitalize()+': '+failure)
+    raise Unavailable(' ' .join(failures) if failures else failure)
 
 def validate_resources(data):
     if not isinstance(data, dict) or not isinstance(data.get('notes'), str) or not data['notes'].strip():

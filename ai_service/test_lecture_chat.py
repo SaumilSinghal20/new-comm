@@ -17,9 +17,9 @@ class AnswerTests(unittest.TestCase):
         with patch('ai_service.lecture_chat.chunks',return_value=['x']),patch('ai_service.lecture_chat.retrieve',return_value=([{'score':.1}], 'minilm')),patch('ai_service.lecture_chat.generate') as generate:
             self.assertEqual(answer_lecture('Football?',{'transcript':'AI content'})['status'],'not-covered');generate.assert_not_called()
     def test_outage_returns_labelled_evidence(self):
-        with patch('ai_service.lecture_chat.chunks',return_value=['x']),patch('ai_service.lecture_chat.retrieve',return_value=([{'chunk':0,'text':'Teacher explanation','score':.9}], 'minilm')),patch('ai_service.lecture_chat.generate',side_effect=Unavailable()):
+        with patch('ai_service.lecture_chat.chunks',return_value=['x']),patch('ai_service.lecture_chat.retrieve',return_value=([{'chunk':0,'text':'Teacher explanation','score':.9}], 'minilm')),patch('ai_service.lecture_chat.generate',side_effect=Unavailable('Groq: The AI provider rate limit or quota was reached.')):
             result=answer_lecture('Explain?',{'notes':'Teacher explanation'})
-        self.assertEqual(result['status'],'retrieval-only');self.assertIn('Teacher notes',result['sources'][0]['label'])
+        self.assertIn('rate limit or quota',result['answer']);self.assertEqual(result['status'],'retrieval-only');self.assertIn('Teacher notes',result['sources'][0]['label'])
 
 class ChatRouteTests(unittest.TestCase):
     setUp=publishing.PublishingTests.setUp
