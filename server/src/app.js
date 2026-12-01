@@ -1,3 +1,4 @@
+import {doubtRoutes} from './doubts.js'
 import {learningService} from './courseLearning.js'
 import {chatHistory} from './chatHistory.js'
 import {aiRequest, imageForm} from './flask.js'
@@ -37,7 +38,7 @@ export function createApp({db,bucket},options={}){
  app.post('/api/teacher/courses',auth,teacher,async(req,res)=>{const course={_id:randomUUID(),ownerId:req.user._id,title:text(req.body.title,'Course title',120),access:'paid',previewCount:req.body.previewCount===2?2:3,createdAt:new Date()};await courses.insertOne(course);res.status(201).json(course)})
  app.post('/api/teacher/courses/:id/access',auth,teacher,async(req,res)=>{const course=await courses.findOne({_id:req.params.id});if(!course)fail(404,'Course not found.');if(course.ownerId!==req.user._id&&req.user.role!=='admin')fail(403,'This course belongs to another teacher.');if(!['free','paid'].includes(req.body.access))fail(400,'Choose free or paid.');if(req.body.previewCount!==undefined&&![2,3].includes(req.body.previewCount))fail(400,'Choose 2 or 3 free previews.');await courses.updateOne({_id:course._id},{$set:{access:'paid',previewCount:req.body.previewCount||course.previewCount||3}});res.json({status:'updated'})})
  app.post('/api/admin/enrollments',auth,admin,async(req,res)=>{const student=req.body.email?await users.findOne({email:text(req.body.email,'Email',254).toLowerCase()}):null;const userId=student?student._id:text(req.body.userId,'Student ID',80),courseId=text(req.body.courseId,'Course ID',80);if(!await users.findOne({_id:userId})||!await courses.findOne({_id:courseId}))fail(404,'Student or course not found.');await enrollments.updateOne({userId,courseId},{$set:{userId,courseId,grantedBy:req.user._id,createdAt:new Date()}},{upsert:true});res.json({status:'enrolled'})})
- const learning=learningService(db);learning.routes(app,auth)
+ const learning=learningService(db);learning.routes(app,auth);doubtRoutes(app,db,auth,teacher,learning)
  async function owned(req){const lecture=await lectures.findOne({_id:req.params.id});if(!lecture)fail(404,'Lecture not found.');if(lecture.ownerId!==req.user._id&&req.user.role!=='admin')fail(403,'This lecture belongs to another teacher.');return lecture}
  async function accessible(req){const record=await lectures.findOne({_id:req.params.id,published:{$ne:null}});if(!record?.published)fail(404,'Lecture is not published.');await learning.access(req.user,record);return record.published}
  function draftView(l){return {...l.draft,id:l._id,published:!!l.published}}

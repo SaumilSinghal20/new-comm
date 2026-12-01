@@ -1,0 +1,13 @@
+import {useEffect,useState} from 'react'
+import {contentApi} from './contentApi'
+export default function TeacherDoubts({lecture}){
+ const [items,setItems]=useState([]),[error,setError]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[question,setQuestion]=useState(''),[drafts,setDrafts]=useState({}),[notice,setNotice]=useState('')
+ const path=lecture?'/student/lectures/'+lecture.id+'/doubts':'/teacher/doubts'
+ async function refresh(){setLoading(true);try{setItems((await contentApi(path)).doubts);setError('')}catch(e){setError(e.message)}finally{setLoading(false)}}
+ useEffect(()=>{refresh()},[path])
+ async function send(e,item){e.preventDefault();setBusy(true);setError('');try{await contentApi(item?'/teacher/doubts/'+item._id+'/reply':path,{body:item?{reply:drafts[item._id]}:{question}});if(!item)setQuestion('');setNotice(item?'Reply sent to the student.':'Question sent. Your teacher will reply here.');await refresh()}catch(e){setError(e.message)}finally{setBusy(false)}}
+ return <section id="teacher-doubts" className="panel t-panel"><div className="section-heading"><div><h2>{lecture?'Ask your teacher':'Student doubts'}</h2><p>{lecture?'A private question for your lecture teacher. Replies appear here; they are not instant AI answers.':'Questions from your students and their lectures.'}</p></div><button className="outline-button" onClick={refresh} disabled={loading}>Refresh replies</button></div>
+ {lecture&&<form className="stack-form" onSubmit={e=>send(e)}><label>Your question<textarea required maxLength={3000} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="What would you like explained? Include a video timestamp if useful."/></label><button className="primary-button" disabled={busy||!question.trim()}>{busy?'Sending...':'Send to teacher'}</button></form>}
+ {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}{loading&&<p>Loading questions...</p>}{!loading&&!items.length&&<p>No questions yet.</p>}
+ {items.map(d=><article className="panel" key={d._id}><small>{d.course} / {d.lecture} - {d.reply?'Answered':'Awaiting teacher'} - {new Date(d.createdAt).toLocaleString()}</small>{!lecture&&<h3>{d.studentName}</h3>}<p style={{whiteSpace:'pre-wrap'}}>{d.question}</p>{d.reply&&<div><b>Teacher reply</b><p style={{whiteSpace:'pre-wrap'}}>{d.reply}</p></div>}{!lecture&&<form className="stack-form" onSubmit={e=>send(e,d)}><label>Your reply<textarea required maxLength={6000} value={drafts[d._id]??d.reply??''} onChange={e=>setDrafts({...drafts,[d._id]:e.target.value})}/></label><button className="primary-button" disabled={busy||!drafts[d._id]?.trim()}>{busy?'Sending...':d.reply?'Update reply':'Send reply'}</button></form>}</article>)}</section>
+}
