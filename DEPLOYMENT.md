@@ -22,7 +22,8 @@ Allow the backend service's outbound addresses in Atlas Network Access. PORT is 
 
 ## Flask on Render
 Use repository root as service root.
-Build: pip install -r ai_service/requirements.txt gunicorn
+Build: pip install -r ai_service/requirements-cloud.txt
+(Slim cloud set: Flask, Pillow, python-dotenv, gunicorn. Heavy local-model libraries in ai_service/requirements.txt are local-dev only; installing them on Render slows cold starts and risks the free memory limit. ffmpeg for audio extraction ships with Render's native runtimes.)
 Start: gunicorn ai_service.app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 240
 Environment:
 - AI_DEV_MODE=false
@@ -69,3 +70,6 @@ Goodie fulfilment, real discount checkout, verified referral tracking and assign
 Text generation now uses up to two attempts per provider with 15-second socket timeouts, a 20-second attempt budget and at most 3 seconds total backoff. Provider Retry-After values longer than that cause immediate fallback rather than sleeping beyond the chat budget. Socket timeouts bound inactivity; they are not a background job scheduler. Node caps chat calls at 55 seconds and the browser at 65 seconds. Cold starts may still exceed these limits. Retry after the service wakes up.
 When AI_PROVIDER=groq or RENDER is set, lecture retrieval defaults to lightweight keyword matching and skips importing/loading MiniLM. Set EMBEDDING_BACKEND=minilm only on a host with cached model weights and adequate memory. Keyword retrieval may miss paraphrases; lecture evidence is still required. This change avoids expensive failed model loads on the free host.
 Plain-text/HTML hosting errors are converted to readable retry messages at the Node and browser boundaries; chat drafts remain saved. Local-only handwriting/diagram analysis returns an immediate unsupported-host message on Render. This does not add cloud vision support.
+
+## AI latency: audio extraction and warmup
+Transcription extracts 16 kHz mono Opus audio with ffmpeg in Node before forwarding to Flask, and again in Flask as a safety net, so Groq receives a few MB of speech audio instead of the raw video and long lectures stay under the 25 MB free-tier cap. The frontend pings GET /api/ai/health (Node really pings Flask /health) when the teacher workspace or student assistant opens, waking a sleeping free-tier AI service before the first AI click. Neither removes free-tier spin-down after 15 idle minutes; for production use an always-on instance.

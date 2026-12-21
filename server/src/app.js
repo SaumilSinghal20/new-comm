@@ -1,7 +1,8 @@
 import {doubtRoutes} from './doubts.js'
 import {learningService} from './courseLearning.js'
 import {chatHistory} from './chatHistory.js'
-import {aiRequest, imageForm} from './flask.js'
+import {aiRequest, aiHealth, imageForm} from './flask.js'
+import {extractAudio, GROQ_FREE_LIMIT} from './audio.js'
 import {openAsBlob} from 'node:fs'
 import express from 'express'
 import cors from 'cors'
@@ -49,7 +50,7 @@ export function createApp({db,bucket},options={}){
   const previous=data.id?await lectures.findOne({_id:String(data.id)}):null;if(data.id&&!previous)fail(404,'Draft not found.');if(previous&&previous.ownerId!==req.user._id&&req.user.role!=='admin')fail(403,'This lecture belongs to another teacher.');if(previous&&data.revision!==previous.draft.revision)fail(409,'This draft changed. Reload before saving.')
   const draft={};for(const [key,max,required] of [['title',120,true],['course',120,true],['subject',100,false],['description',4000,false],['transcript',24000,false],['notes',60000,false]])draft[key]=text(data[key]||'',key,max,required)
   draft.questions=data.questions||[];quizValid(draft.questions)
-  if(data.position!==undefined&&(!Number.isInteger(data.position)||data.position<1||data.position>10000))fail(400,'Lecture position must be 1–10000.');draft.position=data.position||previous?.draft.position||1
+  if(data.position!==undefined&&(!Number.isInteger(data.position)||data.position<1||data.position>10000))fail(400,'Lecture position must be 1-10000.');draft.position=data.position||previous?.draft.position||1
   const ownerId=previous?.ownerId||req.user._id;let course=data.courseId?await courses.findOne({_id:String(data.courseId),ownerId}):await courses.findOne({ownerId,title:draft.course});if(data.courseId&&!course)fail(403,'Select one of your course folders.');if(!course){course={_id:randomUUID(),ownerId,title:draft.course,access:'paid',previewCount:3,createdAt:new Date()};try{await courses.insertOne(course)}catch(e){if(e.code!==11000)throw e;course=await courses.findOne({ownerId,title:draft.course})}}
   draft.course=course.title;draft.courseId=course._id;if(!previous&&!data.position)draft.position=1+await lectures.countDocuments({'draft.courseId':course._id});draft.revision=(previous?.draft.revision||0)+1;draft.video=previous?.draft.video||null;draft.notesFile=previous?.draft.notesFile||null;const created=[]
   try{
@@ -72,6 +73,9 @@ export function createApp({db,bucket},options={}){
  app.post('/api/student/lectures/:id/quiz',auth,async(req,res)=>{const d=await accessible(req);if(req.body.revision!==d.revision)fail(409,'This lecture changed. Refresh before submitting.');const answers=req.body.answers;if(!Array.isArray(answers)||answers.length!==d.questions.length||answers.some(a=>!Number.isInteger(a)||a<0||a>3))fail(400,'Answer each question.');const keys=d.questions.map(q=>q.answer),score=answers.filter((a,i)=>a===keys[i]).length;await db.collection('quizAttempts').insertOne({userId:req.user._id,lectureId:req.params.id,revision:d.revision,answers,score,total:keys.length,createdAt:new Date()});const result=await learning.grade(req.user,{_id:req.params.id,published:d},score,keys.length);res.json({score,total:keys.length,...result,...(result.passed?{answers:keys}:{})})})
  const callAI=options.aiRequest||aiRequest
  const aiLimit=options.disableRateLimit?(req,res,next)=>next():rateLimit({windowMs:60000,limit:12,message:{error:'Please wait a minute before requesting more AI help.'}})
+ // Warmup/health: pings Flask for real so a sleeping AI service wakes while
+ // the user is still choosing a file or typing, not after they click.
+ app.get('/api/ai/health',auth,async(req,res)=>{res.json(await (options.aiHealth||aiHealth)())})
  app.post('/api/teacher/resources',auth,teacher,aiLimit,async(req,res)=>{
   const transcript=text(req.body.transcript,'Transcript',24000)
   const result=await callAI('/teacher/resources',{transcript})
@@ -80,8 +84,14 @@ export function createApp({db,bucket},options={}){
  })
  app.post('/api/teacher/transcribe',auth,teacher,aiLimit,cleanupUploads,upload.single('video'),async(req,res)=>{
   if(!req.file)fail(400,'Choose a lecture video.')
-  const form=new FormData();form.append('video',await openAsBlob(req.file.path),req.file.originalname)
-  res.json(await callAI('/teacher/transcribe',form))
+  // Forward small extracted speech audio instead of the raw video: one big
+  // upload (browser to here) instead of three, and under Groq's 25 MB cap.
+  const audio=await extractAudio(req.file.path).catch(()=>null)
+  try{
+   if(!audio&&req.file.size>GROQ_FREE_LIMIT)fail(400,'This video is over 25 MB and audio extraction is unavailable on the server. Use a shorter or compressed clip, or paste a transcript.')
+   const form=new FormData();form.append('video',await openAsBlob(audio?audio.path:req.file.path),audio?audio.name:req.file.originalname)
+   res.json(await callAI('/teacher/transcribe',form))
+  }finally{if(audio)await audio.cleanup()}
  })
  app.post('/api/student/general-chat',auth,aiLimit,async(req,res)=>{
   const question=text(req.body.question,'Question',2000)

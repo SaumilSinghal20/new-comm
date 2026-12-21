@@ -1,0 +1,8 @@
+# Slim cloud dependency set for Render: Groq/Gemini handle generation and
+# transcription, keyword retrieval replaces MiniLM, and local Whisper/OCR are
+# not used. Heavy local-model libraries stay in requirements.txt for local dev.
+# This keeps the free-tier image small and cold starts fast.
+Flask>=3.1,<4
+Pillow>=11,<13
+python-dotenv>=1.0,<2
+gunicorn>=22,<24

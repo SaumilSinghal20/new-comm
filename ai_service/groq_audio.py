@@ -28,7 +28,9 @@ def transcribe_groq(path):
     req = Request('https://api.groq.com/openai/v1/audio/transcriptions', data=b''.join(parts),
                   headers={'Authorization': 'Bearer '+key, 'User-Agent': 'CommunityLearn/1.0',
                            'Content-Type': 'multipart/form-data; boundary='+boundary})
-    with open_with_retry(urlopen, req, timeout=120, budget=180) as response:
+    # Bounded so a cold start plus transcription stays inside the Node
+    # gateway's 190s cap instead of stacking retries past it.
+    with open_with_retry(urlopen, req, timeout=75, budget=110, max_attempts=2) as response:
         raw = response.read(2_000_001)
         if len(raw) > 2_000_000:
             raise ValueError('Transcription response too large')

@@ -21,6 +21,32 @@ class AnswerTests(unittest.TestCase):
             result=answer_lecture('Explain?',{'notes':'Teacher explanation'})
         self.assertIn('rate limit or quota',result['answer']);self.assertEqual(result['status'],'retrieval-only');self.assertIn('Teacher notes',result['sources'][0]['label'])
 
+class MetaQuestionTests(unittest.TestCase):
+    PARA=("Generative AI models learn patterns from large datasets and create new text images and code. "
+          "Transformers use attention to weigh relationships between tokens. Training adjusts billions of parameters. "
+          "Applications include chatbots summarisation and content creation, with risks like hallucination and bias. ")
+    def test_conclusion_question_on_long_lecture_reaches_model(self):
+        transcript=self.PARA*120  # long lecture, no word "conclusion" anywhere
+        self.assertGreater(len(transcript),30000)
+        def generate(task,source,validate):
+            data={'covered':True,'answer':'GenAI creates content but can hallucinate.','citations':[1]};validate(data);return data,'groq'
+        with patch('ai_service.lecture_chat.generate',side_effect=generate) as gen:
+            result=answer_lecture('give me the conclusion of this lecture',{'transcript':transcript})
+        self.assertTrue(gen.called)
+        self.assertEqual(result['status'],'answered')
+    def test_keyword_mismatch_lets_model_judge_coverage(self):
+        transcript=self.PARA*120
+        def generate(task,source,validate):
+            data={'covered':False,'answer':'Not in the lecture.','citations':[]};validate(data);return data,'groq'
+        with patch('ai_service.lecture_chat.generate',side_effect=generate) as gen:
+            result=answer_lecture('Who won the football match?',{'transcript':transcript})
+        self.assertTrue(gen.called)
+        self.assertEqual(result['status'],'not-covered')
+    def test_empty_lecture_says_what_is_missing(self):
+        result=answer_lecture('Conclusion?',{'transcript':'','notes':''})
+        self.assertEqual(result['status'],'not-covered')
+        self.assertIn('no transcript or notes',result['answer'])
+
 class ChatRouteTests(unittest.TestCase):
     setUp=publishing.PublishingTests.setUp
     tearDown=publishing.PublishingTests.tearDown

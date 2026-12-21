@@ -18,6 +18,18 @@ export async function aiRequest(path,body){
   return data
  }catch(error){if(error.status)throw error;const timedOut=error.name==='TimeoutError'||error.cause?.code?.includes('TIMEOUT');fail(503,timedOut?'The AI request exceeded its time limit. Your draft is still here. Retry with a shorter lecture or transcript section.':'Could not reach the AI service. It may be starting; please retry shortly.')}
 }
+// Real AI health check: actually pings Flask so the frontend can warm a
+// sleeping free-tier instance before the user clicks an AI action, instead
+// of paying the cold start inside the first transcription/chat request.
+export async function aiHealth(){
+ const started=Date.now()
+ try{
+  const response=await fetch((process.env.FLASK_URL||'http://127.0.0.1:5000').replace(/\/$/,'')+'/health',{dispatcher:aiDispatcher,signal:AbortSignal.timeout(75000)})
+  let data;try{data=JSON.parse(await response.text())}catch{fail(503,'The AI service is still starting. Please retry shortly.')}
+  if(!response.ok||data.status!=='ok')fail(503,'The AI service is still starting. Please retry shortly.')
+  return {status:'ok',ai:'awake',provider:data.provider||'unknown',latencyMs:Date.now()-started}
+ }catch(error){if(error.status)throw error;fail(503,'Could not reach the AI service. It may be starting; please retry shortly.')}
+}
 export async function imageForm(file,question,lecture){
  if(!file)fail(400,'Choose a question photo.')
  const form=new FormData();form.append('image',await openAsBlob(file.path),file.originalname);form.append('question',question);form.append('lecture',JSON.stringify(lecture));return form

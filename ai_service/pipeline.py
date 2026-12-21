@@ -37,9 +37,14 @@ def search_terms(value):
     aliases = {'diff':'difference','bw':'between','b/w':'between',
                'integrate':'integration','integral':'integration','integrals':'integration',
                'differentiate':'differentiation','derivative':'differentiation','derivatives':'differentiation'}
-    stop = set('a an the is are was were what how why can could would should please explain me we you i of in on to for and or between difference does do it this that'.split())
+    stop = set('a an the is are was were what how why can could would should please explain me we you i of in on to for and or between difference does do it this that give tell show lecture video class topic'.split())
+    def stem(word):
+        for suffix in ('ing','edly','ed','es','s'):
+            if len(word)>4 and word.endswith(suffix):
+                return word[:-len(suffix)]
+        return word
     words = (aliases.get(w,w) for w in re.findall(r'\w+', value.lower()))
-    return {w for w in words if w not in stop}
+    return {stem(w) for w in words if w not in stop}
 
 def retrieve(query, passages, limit=4):
     if not passages:
@@ -181,16 +186,28 @@ def whisper_model(name):
 
 def transcribe(path):
     if os.getenv('AI_PROVIDER', 'local') == 'groq':
-        try:
-            from .groq_audio import transcribe_groq
-            return transcribe_groq(path)
-        except Exception as exc:
-            log.warning('Groq transcription failed: %s', type(exc).__name__)
-            if os.getenv('GROQ_LOCAL_FALLBACK', 'true') != 'true':
-                raise Unavailable('Groq transcription is unavailable. Check the API key, free quota and 25 MB file limit, or paste a transcript.') from exc
-            result = transcribe_local(path)
-            result['warning'] = 'Groq was unavailable; used local Whisper instead.'
-            return result
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from .audio_extract import GROQ_FREE_LIMIT, extract_audio
+        from .groq_audio import transcribe_groq
+        # Send small extracted speech audio, not the raw video: faster upload
+        # and stays under Groq's 25 MB free-tier cap for long lectures.
+        with TemporaryDirectory(prefix='communitylearn-audio-') as directory:
+            audio = extract_audio(path, directory)
+            upload = str(audio) if audio else path
+            if Path(upload).is_file() and Path(upload).stat().st_size > GROQ_FREE_LIMIT:
+                raise Unavailable('This recording is too large to transcribe in one request even after audio extraction. Use a shorter section or paste a transcript.')
+            try:
+                return transcribe_groq(upload)
+            except Exception as exc:
+                log.warning('Groq transcription failed: %s', type(exc).__name__)
+                # Local Whisper weights are not cached on cloud hosts; trying
+                # it there only adds minutes before failing.
+                if os.getenv('GROQ_LOCAL_FALLBACK', 'true') != 'true' or os.getenv('RENDER'):
+                    raise Unavailable('Groq transcription is unavailable. Check the API key, free quota and 25 MB file limit, or paste a transcript.') from exc
+                result = transcribe_local(path)
+                result['warning'] = 'Groq was unavailable; used local Whisper instead.'
+                return result
     return transcribe_local(path)
 
 
