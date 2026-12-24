@@ -418,3 +418,59 @@ html[data-mode=dark] .assignment-status.success,html[data-mode=dark] .assignment
 html[data-mode=dark] .assignment-status.error{background:#3A2426;color:#E0B4B4;border-color:#5A3438}
 @media(max-width:640px){.assignment-recent-row{align-items:flex-start;flex-direction:column}.assignment-summary{top:8px}}
 .assignment-pdf-actions{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* ---- error boundary / 404 / sample preview / mobile sidebar bottom ---- */
+.error-boundary,.not-found{min-height:100vh;display:flex;align-items:center;justify-content:center;
+  padding:32px 20px;background:var(--paper,#FAFAF8);color:var(--ink,#1A1D21)}
+.error-boundary-card,.not-found-card{max-width:480px;width:100%;background:var(--surface,#FFFFFF);
+  border:1px solid var(--line,#E3E5E0);border-left:3px solid var(--accent,#176F5C);
+  border-radius:8px;padding:28px}
+.error-boundary-eyebrow,.not-found-eyebrow{color:var(--muted,#5C646D);font-size:11px;font-weight:600;
+  letter-spacing:.08em;text-transform:uppercase;margin:0 0 10px}
+.error-boundary-card h1,.not-found-card h1{font-size:26px;line-height:1.2;margin:0 0 10px}
+.error-boundary-card p,.not-found-card p{color:var(--muted,#5C646D);line-height:1.6;margin:0}
+.error-boundary-actions,.not-found-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.error-boundary-reload,.not-found-home{background:var(--accent,#176F5C);color:#fff;
+  border:1px solid var(--accent,#176F5C);border-radius:6px;font-weight:600;
+  min-height:42px;padding:10px 18px;cursor:pointer;display:inline-flex;align-items:center}
+.error-boundary-reload:hover,.not-found-home:hover{background:var(--accent-dark,#125845)}
+.error-boundary-home,.not-found-dashboard{background:var(--surface,#FFFFFF);color:var(--ink,#1A1D21);
+  border:1px solid var(--line,#E3E5E0);border-radius:6px;font-weight:600;
+  min-height:42px;padding:10px 18px;display:inline-flex;align-items:center}
+
+.sample-preview{margin-top:28px;border:1px dashed #C9CDC4;border-radius:8px;
+  padding:20px;background:#F6F7F3}
+.sample-preview-head{margin-bottom:18px}
+.sample-preview-head h2{font-size:18px;margin:0 0 6px}
+.sample-preview-head p{color:var(--muted);font-size:14px;line-height:1.6;margin:0;max-width:680px}
+html[data-mode=dark] .sample-preview{background:#1B1E22;border-color:#33383F}
+html[data-mode=dark] .error-boundary-card,html[data-mode=dark] .not-found-card{background:#1F2226;border-color:#33383F}
+
+/* teacher sign-out: same quiet treatment as the sidebar links */
+.teacher-sign-out{display:flex;align-items:center;width:100%;text-align:left;cursor:pointer;
+  min-height:40px;padding:10px;margin-top:4px;color:#3A4048;background:transparent;
+  border:1px solid transparent;border-radius:6px;font:inherit;font-size:13px}
+.teacher-sign-out:hover{background:#E9EBE5;color:var(--ink)}
+html[data-mode=dark] .teacher-sign-out{color:#C9CED4}
+html[data-mode=dark] .teacher-sign-out:hover{background:#24282E}
+
+/* Mobile: studio.css (<=760px) and teacher.css (<=700px) hide the sidebar
+   bottom, taking Help / Learning preferences / sign-out with it. Keep the
+   container visible and compact; drop only the promo/tip card. */
+@media(max-width:760px){
+  .sidebar-bottom,.teacher-sidebar-bottom{display:block!important;margin-top:0!important;
+    padding:8px 0 14px!important;border-top:1px solid var(--line)}
+  .sidebar-bottom .buddy-promo,.teacher-sidebar-bottom .teacher-tip{display:none!important}
+  .sidebar-bottom .utility{display:flex;align-items:center;gap:10px;width:100%;
+    min-height:42px;padding:10px 8px;text-align:left}
+  .sidebar-bottom .profile-row{display:flex;align-items:center;gap:9px;
+    padding:12px 0 2px;margin-top:6px}
+  .sidebar-bottom .profile-row .icon-button{min-width:42px;min-height:42px;margin-left:auto}
+  .teacher-sidebar-bottom>a{display:inline-flex;align-items:center;min-height:42px;
+    padding:10px 8px;margin-right:8px}
+  .teacher-sidebar-bottom .teacher-account{display:flex;align-items:center;gap:10px;
+    padding:12px 0 2px;margin-top:6px}
+  .teacher-sign-out{min-height:42px;padding:10px 8px}
+  .sample-preview{padding:14px}
+  .error-boundary-card,.not-found-card{padding:22px}
+}

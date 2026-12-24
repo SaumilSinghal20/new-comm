@@ -16,6 +16,11 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(self.client.post('/teacher/resources',json={'transcript':'Hello'}).status_code,401)
         with patch.dict(os.environ, {'AI_SERVICE_TOKEN':'server-secret'}):
             self.assertEqual(self.client.post('/teacher/resources',json={'transcript':'Hello'}).status_code,401)
+    def test_non_ascii_token_is_401_not_500(self):
+        with patch.dict(os.environ, {'AI_SERVICE_TOKEN':'server-secret'}):
+            self.assertEqual(self.client.post('/teacher/resources',headers={'Authorization':'Bearer sécret-wrong'},json={'transcript':'Hello'}).status_code,401)
+        with patch.dict(os.environ, {'AI_SERVICE_TOKEN':'sécret'}):
+            self.assertEqual(self.client.post('/teacher/resources',headers={'Authorization':'Bearer sécret'},json={'transcript':'Hello'}).status_code,200)
     def test_origin_and_input(self):
         self.assertEqual(self.client.post('/teacher/resources',headers={'Origin':'https://untrusted.example'},json={}).status_code,403)
         self.assertEqual(self.client.post('/teacher/resources',json={'transcript':''}).status_code,400)

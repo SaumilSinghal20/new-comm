@@ -23,8 +23,10 @@ export async function storeFile(bucket,file,kind,ownerId){
 export function cleanupUploads(req,res,next){res.on('finish',()=>{const files=Object.values(req.files||{}).flat();if(req.file)files.push(req.file);for(const file of files)unlink(file.path).catch(()=>{})});next()}
 export function parseRange(header,size){if(!header)return null;const match=/^bytes=(\d*)-(\d*)$/.exec(header);if(!match||(!match[1]&&!match[2]))return false;let start,end;if(!match[1]){const suffix=Number(match[2]);if(!Number.isSafeInteger(suffix)||suffix<=0)return false;start=Math.max(0,size-suffix);end=size-1}else{start=Number(match[1]);end=match[2]?Math.min(Number(match[2]),size-1):size-1}if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>=size||end<start)return false;return {start,end}}
 export async function sendAsset(req,res,db,bucket,id,download=false){
- if(!id)fail(404,'File not found.');const objectId=id instanceof ObjectId?id:new ObjectId(id);const file=await db.collection('assets.files').findOne({_id:objectId});if(!file)fail(404,'File not found.')
- const range=parseRange(req.get('Range'),file.length);res.set({'Accept-Ranges':'bytes','Content-Type':file.metadata.contentType,'Cache-Control':'private, no-store','Cross-Origin-Resource-Policy':'same-site'})
+ if(!id||(typeof id!=='string'&&!(id instanceof ObjectId)))fail(404,'File not found.')
+ let objectId;try{objectId=id instanceof ObjectId?id:new ObjectId(id)}catch{fail(404,'File not found.')}
+ const file=await db.collection('assets.files').findOne({_id:objectId});if(!file)fail(404,'File not found.')
+ const range=parseRange(req.get('Range'),file.length);res.set({'Accept-Ranges':'bytes','Content-Type':file.metadata?.contentType||'application/octet-stream','Cache-Control':'private, no-store','Cross-Origin-Resource-Policy':'same-site'})
  if(download)res.set('Content-Disposition',`attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`)
  if(range===false){res.set('Content-Range',`bytes */${file.length}`);return res.sendStatus(416)}
  const start=range?.start||0,end=range?.end??file.length-1;res.set('Content-Length',String(end-start+1));if(range)res.status(206).set('Content-Range',`bytes ${start}-${end}/${file.length}`)

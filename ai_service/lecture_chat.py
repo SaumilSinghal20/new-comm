@@ -46,6 +46,7 @@ def answer_lecture(question, lecture, history=None):
         contextual,_=retrieve(context,texts,limit=4)
         seen={h['chunk'] for h in hits}
         hits.extend(h for h in contextual if h['chunk'] not in seen)
+    ranked_hits=sorted(hits,key=lambda h:h['score'],reverse=True)
     hits=[h for h in hits if h['score'] >= (0.25 if mode=='minilm' else 0.15)][:6]
     # A keyword-indexed lecture is cheap to inspect in full (measure the
     # source, not overlapped chunk text). Let the model assess coverage
@@ -83,8 +84,15 @@ def answer_lecture(question, lecture, history=None):
         if not data['covered']:return {**missing,'retrieval':mode,'provider':provider}
         return {'answer':data['answer'],'status':'answered','provider':provider,'retrieval':mode,'sources':[p for p in passages if p['id'] in data['citations']]}
     except Unavailable as exc:
+        # Fallback excerpts: only the top 5 relevant passages, not every
+        # passage sent to the model (which can be the whole lecture).
+        relevant=[]
+        for hit in ranked_hits:
+            if hit['score']>0 and hit['chunk'] not in relevant:relevant.append(hit['chunk'])
+        if not relevant:relevant=representative(len(evidence),limit=5)
+        fallback_sources=[{'id':i+1,**evidence[index]} for i,index in enumerate(relevant[:5])]
         return {'answer':'The explanation model is unavailable. '+(str(exc) or 'Please retry later.')+' Here are matching lecture excerpts to help you study; these are not an AI-generated answer.',
-                'status':'retrieval-only','retrieval':mode,'sources':passages}
+                'status':'retrieval-only','retrieval':mode,'sources':fallback_sources}
 
 
 def answer_general(question, history=None):

@@ -2,6 +2,7 @@
 import json
 import math
 import random
+import re
 import time
 from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError
@@ -24,6 +25,10 @@ def retry_hint(error):
     except (ValueError, AttributeError, TypeError): detail={}
     code=str(detail.get('code','')).lower()
     message=str(detail.get('message','')).lower()
+    # Groq sometimes states the wait only in the message ("try again in
+    # 8.5s" / "try again in 1m30s") instead of a Retry-After header.
+    match=re.search(r'try again in (?:(\d+(?:\.\d+)?)m)?(\d+(?:\.\d+)?)s',message)
+    if match: delays.append(float(match.group(1) or 0)*60+float(match.group(2)))
     permanent=code in {'insufficient_quota','billing_hard_limit_reached'} or any(term in message for term in ['per day','per_day','perday','daily quota','daily limit','tokens per day','requests per day'])
     details=detail.get('details',[])
     for item in details if isinstance(details,list) else []:

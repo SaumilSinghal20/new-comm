@@ -92,7 +92,7 @@ export default function TeacherAssignments(){
    throw new Error('Expected '+draft.count+' questions with prompt, solution and rubric text.')
  }
 
- async function generate(){
+ async function generate(attempt=0){let retrying=false;
   if(!draft.lectureId){fail('Select one of your lecture videos first. The assignment is created from that lecture.');return}
   if(selectedLecture&&!transcriptReady){fail('This lecture has no transcript or notes yet. Open the Lectures tab, transcribe the video or add notes, save it, then come back.');return}
   setBusy(true);startedRef.current=Date.now();setElapsed(0)
@@ -107,8 +107,13 @@ export default function TeacherAssignments(){
    setStatus({kind:'success',text:`Assignment generated and saved: ${saved.questions.length} questions from “${saved.lectureTitle||selectedLecture?.title||'your lecture'}”. Review every question, solution and rubric below, then release. Refresh-safe — find it anytime under Recent assignments.`})
    scrollToDraft()
   }catch(e){
+   const wait=/rate.?limit/i.test(e.message)?Math.min(30,Math.max(5,parseInt((e.message.match(/(\d+)\s*(?:s|seconds)/i)||[])[1]||'10',10))):0
+   if(wait&&attempt<2){retrying=true;
+    for(let left=wait;left>0;left--){setStatus({kind:'generating',text:`AI provider is rate-limited. Auto-retrying in ${left}s (attempt ${attempt+2} of 3) — your lecture and prompt are kept, nothing is lost.`});await new Promise(r=>setTimeout(r,1000))}
+    return generate(attempt+1)
+   }
    fail('Generation failed: '+e.message+' Nothing was saved. Check the lecture and prompt, then retry — fewer questions (20–25) is faster.')
-  }finally{setBusy(false)}
+  }finally{if(!retrying)setBusy(false)}
  }
 
  async function openRecent(id){

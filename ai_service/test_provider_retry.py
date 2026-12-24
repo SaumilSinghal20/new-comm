@@ -48,6 +48,11 @@ class ProviderRetryTests(unittest.TestCase):
         with patch('ai_service.provider_retry.time.monotonic',side_effect=[0,80]):
             open_with_retry(opener,object(),budget=85)
             self.assertEqual(opener.call_args.kwargs['timeout'],5)
+    def test_try_again_message_delay(self):
+        body={'error':{'message':'Rate limit reached. Please try again in 8.5s.'}}
+        self.assertEqual(retry_hint(error(body=body)),(8.5,False))
+        body={'error':{'message':'Please try again in 1m30s.'}}
+        self.assertEqual(retry_hint(error(body=body)),(90,False))
     def test_http_date(self):
         with patch('ai_service.provider_retry.time.time',return_value=0):
             self.assertEqual(retry_hint(error(delay='Thu, 01 Jan 1970 00:00:10 GMT')),(10,False))

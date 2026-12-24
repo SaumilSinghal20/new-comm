@@ -1,9 +1,11 @@
+import io
 import json
 import os
 import unittest
+from email.message import Message
 from unittest.mock import patch
 from urllib.error import HTTPError
-from ai_service.pipeline import generate, resources, Unavailable
+from ai_service.pipeline import generate, resources, Unavailable, DEFAULT_GEMINI_MODEL
 
 ENV={'AI_PROVIDER':'groq','GROQ_API_KEY':'fixture-groq','GROQ_LOCAL_FALLBACK':'false','GEMINI_FALLBACK_ENABLED':'true','GEMINI_API_KEY':'fixture-gemini'}
 def response(data):
@@ -44,3 +46,34 @@ class GeminiFallbackTests(unittest.TestCase):
     def test_missing_groq_key_can_use_enabled_gemini(self):
         result,calls=self.run_generation([response({'answer':'Gemini'})],{'GROQ_API_KEY':''})
         self.assertEqual(result[1],'gemini');self.assertEqual(len(calls),1)
+    def test_groq_429_waits_retry_after_then_succeeds(self):
+        # Live failure: Groq asked for ~9s but max_wait=3 refused the wait.
+        headers=Message();headers['Retry-After']='9'
+        rate_limited=HTTPError('https://api.groq.com/openai/v1/chat/completions',429,'limit',headers,io.BytesIO(b'{}'))
+        ok=io.BytesIO(json.dumps(response({'answer':'Groq after wait'})).encode())
+        with patch.dict(os.environ,ENV),patch('ai_service.pipeline.urlopen',side_effect=[rate_limited,ok]) as opener,patch('ai_service.provider_retry.time.sleep') as sleep,patch('ai_service.provider_retry.random.uniform',return_value=0):
+            result=generate('Return an answer','Reference',validate,timeout=60)
+        self.assertEqual(result[1],'groq');self.assertEqual(opener.call_count,2)
+        sleep.assert_called_once_with(9)
+    def test_gemini_404_retries_with_valid_default_model(self):
+        not_found=HTTPError('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',404,'not found',{},io.BytesIO(b'{}'))
+        result,calls=self.run_generation(
+            [TimeoutError(),not_found,response({'answer':'Gemini default'})],
+            {'GEMINI_MODEL':'gemini-3.5-flash-lite'})
+        self.assertEqual(result[1],'gemini');self.assertEqual(len(calls),3)
+        self.assertEqual(calls[1].args[1]['model'],'gemini-3.5-flash-lite')
+        self.assertEqual(calls[2].args[1]['model'],DEFAULT_GEMINI_MODEL)
+        self.assertEqual(DEFAULT_GEMINI_MODEL,'gemini-2.5-flash')
+    def test_gemini_default_model_and_models_prefix_normalized(self):
+        for configured in ['', 'models/gemini-2.5-flash']:
+            with self.subTest(configured=configured):
+                _,calls=self.run_generation([TimeoutError(),response({'answer':'Gemini'})],
+                                             {'GEMINI_MODEL':configured})
+                self.assertEqual(calls[1].args[1]['model'],'gemini-2.5-flash')
+    def test_gemini_404_on_default_model_gives_clear_env_error(self):
+        not_found=HTTPError('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',404,'not found',{},io.BytesIO(b'{}'))
+        with patch.dict(os.environ,{**ENV,'GEMINI_MODEL':'gemini-2.5-flash'}),patch('ai_service.pipeline.post_json',side_effect=[TimeoutError(),not_found]):
+            with self.assertRaises(Unavailable) as raised:
+                generate('Return an answer','Reference',validate)
+        self.assertIn('GEMINI_MODEL',str(raised.exception))
+        self.assertIn('gemini-2.5-flash',str(raised.exception))

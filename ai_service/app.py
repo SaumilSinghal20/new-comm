@@ -28,7 +28,9 @@ def create_app():
         secret = os.getenv('AI_SERVICE_TOKEN')
         if secret:
             received = request.headers.get('Authorization', '')
-            if not hmac.compare_digest(received, 'Bearer '+secret):
+            # Compare as bytes: compare_digest rejects non-ASCII str,
+            # which would turn a bad token into a 500 instead of a 401.
+            if not hmac.compare_digest(received.encode(), ('Bearer '+secret).encode()):
                 return jsonify(error='AI gateway authentication required'), 401
         elif os.getenv('AI_DEV_MODE') != 'true' or request.remote_addr not in {'127.0.0.1', '::1'}:
             return jsonify(error='Set AI_SERVICE_TOKEN, or explicitly enable AI_DEV_MODE for loopback development.'), 401

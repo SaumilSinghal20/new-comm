@@ -20,6 +20,12 @@ class AnswerTests(unittest.TestCase):
         with patch('ai_service.lecture_chat.chunks',return_value=['x']),patch('ai_service.lecture_chat.retrieve',return_value=([{'chunk':0,'text':'Teacher explanation','score':.9}], 'minilm')),patch('ai_service.lecture_chat.generate',side_effect=Unavailable('Groq: The AI provider rate limit or quota was reached.')):
             result=answer_lecture('Explain?',{'notes':'Teacher explanation'})
         self.assertIn('rate limit or quota',result['answer']);self.assertEqual(result['status'],'retrieval-only');self.assertIn('Teacher notes',result['sources'][0]['label'])
+    def test_outage_sources_limited_to_top_5_relevant(self):
+        passages=[f'Passage {i}' for i in range(10)]
+        hits=[{'chunk':i,'text':passages[i],'score':(i+1)/10} for i in range(9,-1,-1)]
+        with patch('ai_service.lecture_chat.chunks',return_value=passages),patch('ai_service.lecture_chat.retrieve',return_value=(hits,'minilm')),patch('ai_service.lecture_chat.generate',side_effect=Unavailable('down')):
+            result=answer_lecture('Explain?',{'transcript':'Lecture'})
+        self.assertEqual([s['text'] for s in result['sources']],[f'Passage {i}' for i in range(9,4,-1)])
 
 class MetaQuestionTests(unittest.TestCase):
     PARA=("Generative AI models learn patterns from large datasets and create new text images and code. "
