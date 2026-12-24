@@ -115,8 +115,21 @@ def create_app():
     def assignment_generate():
         data = body()
         count = data.get('count')
+        lecture = data.get('lecture') if isinstance(data.get('lecture'), dict) else {}
+        for key, limit in [('title', 200), ('course', 200), ('transcript', 24000), ('notes', 8000)]:
+            if not isinstance(lecture.get(key, ''), str) or len(lecture.get(key, '')) > limit:
+                raise ValueError('Invalid lecture context.')
+        difficulty = data.get('difficulty') or 'mixed'
+        question_type = data.get('questionType') or 'mixed'
+        if difficulty not in {'easy', 'medium', 'hard', 'mixed'} or question_type not in {'mixed', 'conceptual', 'application', 'numerical', 'practical'}:
+            raise ValueError('Choose a valid difficulty and question type.')
+        teacher_prompt = data.get('teacherPrompt') or data.get('requirements') or ''
+        if not isinstance(teacher_prompt, str) or len(teacher_prompt) > 12000:
+            raise ValueError('Teacher prompt must be under 12,000 characters.')
         return jsonify(assignment_draft(text_input(data, 'title', 120),
-                                        text_input(data, 'requirements', 12000), count))
+                                        teacher_prompt, count, lecture=lecture,
+                                        teacher_prompt=teacher_prompt,
+                                        difficulty=difficulty, question_type=question_type))
 
     @app.post('/student/assignments/grade')
     def assignment_not_ready():

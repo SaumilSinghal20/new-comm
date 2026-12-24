@@ -83,11 +83,24 @@ export function createApp({db,bucket},options={}){
   quizValid(result.questions,result.status!=='partial');res.json(result)
  })
  app.post('/api/teacher/assignments/generate',auth,teacher,aiLimit,async(req,res)=>{
-  const title=text(req.body.title,'Assignment title',120),requirements=text(req.body.requirements,'Topics and requirements',12000),count=req.body.count
+  const count=req.body.count
   if(!Number.isInteger(count)||count<20||count>100)fail(400,'Choose 20–100 questions.')
-  const result=await callAI('/internal/assignments/generate',{title,requirements,count})
+  const lectureId=text(req.body.lectureId||'','Lecture video',80,false)
+  if(!lectureId)fail(400,'Select one of your lecture videos first. The assignment is created from that lecture.')
+  const record=await lectures.findOne({_id:lectureId})
+  if(!record)fail(404,'Lecture video not found. Reload your lecture list.')
+  if(record.ownerId!==req.user._id&&req.user.role!=='admin')fail(403,'This lecture belongs to another teacher.')
+  const source=record.published||record.draft
+  const transcript=(source.transcript||'').trim(),notes=(source.notes||'').trim()
+  if(!transcript&&!notes)fail(400,'This lecture has no transcript or notes yet. Open Lectures, transcribe the video (or add notes), save it, then generate the assignment.')
+  const teacherPrompt=text(req.body.teacherPrompt||req.body.requirements||'','Teacher prompt',12000,false)
+  const difficulty=req.body.difficulty||'mixed',questionType=req.body.questionType||'mixed'
+  if(!['easy','medium','hard','mixed'].includes(difficulty))fail(400,'Choose a valid difficulty.')
+  if(!['mixed','conceptual','application','numerical','practical'].includes(questionType))fail(400,'Choose a valid question type.')
+  const title=text(req.body.title||(source.title+' assignment'),'Assignment title',120)
+  const result=await callAI('/internal/assignments/generate',{title,teacherPrompt,count,difficulty,questionType,lecture:{title:source.title,course:source.course,transcript:transcript.slice(0,24000),notes:notes.slice(0,8000)}})
   if(!Array.isArray(result.questions)||result.questions.length!==count||result.questions.some(q=>!q||['prompt','solution','rubric'].some(k=>typeof q[k]!=='string'||!q[k].trim())))fail(502,'AI returned an incomplete assignment draft. Please retry with fewer questions.')
-  res.json(result)
+  res.json({...result,lectureId,lectureTitle:source.title})
  })
  app.post('/api/teacher/transcribe',auth,teacher,aiLimit,cleanupUploads,upload.single('video'),async(req,res)=>{
   if(!req.file)fail(400,'Choose a lecture video.')
