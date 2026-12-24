@@ -82,6 +82,13 @@ export function createApp({db,bucket},options={}){
   if(typeof result.notes!=='string'||result.notes.length>60000)fail(502,'AI returned invalid notes. Please retry.')
   quizValid(result.questions,result.status!=='partial');res.json(result)
  })
+ app.post('/api/teacher/assignments/generate',auth,teacher,aiLimit,async(req,res)=>{
+  const title=text(req.body.title,'Assignment title',120),requirements=text(req.body.requirements,'Topics and requirements',12000),count=req.body.count
+  if(!Number.isInteger(count)||count<20||count>100)fail(400,'Choose 20–100 questions.')
+  const result=await callAI('/internal/assignments/generate',{title,requirements,count})
+  if(!Array.isArray(result.questions)||result.questions.length!==count||result.questions.some(q=>!q||['prompt','solution','rubric'].some(k=>typeof q[k]!=='string'||!q[k].trim())))fail(502,'AI returned an incomplete assignment draft. Please retry with fewer questions.')
+  res.json(result)
+ })
  app.post('/api/teacher/transcribe',auth,teacher,aiLimit,cleanupUploads,upload.single('video'),async(req,res)=>{
   if(!req.file)fail(400,'Choose a lecture video.')
   // Forward small extracted speech audio instead of the raw video: one big

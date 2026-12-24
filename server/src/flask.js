@@ -3,7 +3,7 @@ const aiDispatcher=new Agent({headersTimeout:210000,bodyTimeout:210000})
 import {openAsBlob} from 'node:fs'
 import {fail} from './security.js'
 export async function aiRequest(path,body){
- const timeout=path.includes('transcribe')?190000:path.includes('resources')?90000:55000
+ const timeout=path.includes('transcribe')?190000:path.includes('resources')||path.includes('assignments')?120000:55000
  const token=process.env.AI_SERVICE_TOKEN
  if(!token)fail(503,'AI connection is not configured. Ask the administrator to check the server settings.')
  const form=body instanceof FormData||body instanceof HttpFormData

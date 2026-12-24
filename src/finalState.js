@@ -9,7 +9,10 @@ export function useFinalState(){
  return [state,update]
 }
 export async function callAssignmentAI(path,body){
- if(!import.meta.env.VITE_AI_API_URL)throw new Error('AI service is not connected. Your work is saved locally; no AI result has been generated.')
- const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),60000)
- try{const response=await fetch(import.meta.env.VITE_AI_API_URL.replace(/\/$/,'')+path,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json',...(localStorage.getItem('ap_token')?{Authorization:'Bearer '+localStorage.getItem('ap_token')}:{})},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw new Error(data.error||'The AI service could not complete this request. Please retry.');return data}catch(e){if(e.name==='AbortError')throw new Error('AI request timed out. Please retry.');throw e}finally{clearTimeout(timeout)}
+ // Same-origin Node gateway (Vercel rewrites /api to Render); the browser
+ // never talks to Flask or holds the AI service token. Grading stays
+ // unconnected until submissions are server-owned.
+ if(path.includes('/grade'))throw new Error('AI grading is not connected yet. Your submission is saved and solutions are unlocked; no AI grade has been produced.')
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),150000)
+ try{const response=await fetch('/api'+path,{method:'POST',signal:controller.signal,credentials:'include',headers:{'Content-Type':'application/json',...(localStorage.getItem('ap_token')?{Authorization:'Bearer '+localStorage.getItem('ap_token')}:{})},body:JSON.stringify(body)});let data;try{data=await response.json()}catch{throw new Error('The AI service is still starting. Your draft is saved here; please retry shortly.')}if(!response.ok)throw new Error(data.error||'The AI service could not complete this request. Please retry.');return data}catch(e){if(e.name==='AbortError')throw new Error('AI request timed out. Your draft is saved here; try fewer questions or retry.');throw e}finally{clearTimeout(timeout)}
 }

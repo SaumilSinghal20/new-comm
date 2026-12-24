@@ -180,7 +180,7 @@ export default function Landing() {
           </div>
 
           <div className="metric-chip glass-md chip1">
-            <span className="chip-icon">✦</span>
+            <span className="chip-icon"></span>
             <div>
               <div className="chip-val" style={{ color: 'var(--gold)' }}>92%</div>
               <div className="chip-label">Arrays mastered</div>

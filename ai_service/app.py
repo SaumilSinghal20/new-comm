@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import HTTPException
-from .pipeline import Unavailable, chunks, retrieve, resources, transcribe
+from .pipeline import Unavailable, assignment_draft, chunks, retrieve, resources, transcribe
 
 
 def create_app():
@@ -111,10 +111,16 @@ def create_app():
         answer = 'Relevant lecture excerpts (not a generated explanation):\n\n'+'\n\n'.join(h['text'] for h in hits) if hits else 'No matching lecture passages found. Ask your teacher or rephrase your question.'
         return jsonify(answer=answer, sources=hits, retrieval=mode, status='retrieval-only')
 
-    @app.post('/teacher/assignments/generate')
+    @app.post('/internal/assignments/generate')
+    def assignment_generate():
+        data = body()
+        count = data.get('count')
+        return jsonify(assignment_draft(text_input(data, 'title', 120),
+                                        text_input(data, 'requirements', 12000), count))
+
     @app.post('/student/assignments/grade')
     def assignment_not_ready():
-        return jsonify(error='Assignment AI is not enabled in this first service layer. Teacher-authorized sources and server-owned submissions must be connected first.'), 503
+        return jsonify(error='AI grading is not connected yet. Submissions are saved and solutions unlock after submitting; no AI grade has been produced.'), 503
 
     @app.post('/internal/general-chat')
     def general_chat():
