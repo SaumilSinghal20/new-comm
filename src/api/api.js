@@ -167,6 +167,10 @@ export async function verifyEmail(token) {
   return apiFetch('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) })
 }
 
+export async function verifyOtp(email, code) {
+  return apiFetch('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify({ email, code }) })
+}
+
 export async function resendVerification(email) {
   return apiFetch('/api/auth/resend-verification', { method: 'POST', body: JSON.stringify({ email }) })
 }

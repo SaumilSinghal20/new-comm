@@ -482,3 +482,10 @@ html[data-mode=dark] .teacher-sign-out:hover{background:#24282E}
 .verify-notice-actions{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:14px}
 .verify-notice-actions .entry-button{margin-top:0!important}
 html[data-mode=dark] .verify-notice{background:#1E2B25;border-color:#2E4238}
+
+.otp-boxes{display:flex;gap:8px;margin:6px 0 4px}
+.otp-box{width:48px;height:56px;text-align:center;font-size:24px;font-weight:650;color:#1A1D21;background:#FFFFFF;border:1px solid #D8DBD4;border-radius:8px;outline:none}
+.otp-box:focus{border-color:#176F5C;box-shadow:0 0 0 3px rgba(23,111,92,.15)}
+.otp-resend{background:none;border:0;padding:0;cursor:pointer;font:inherit;color:#176F5C;font-weight:600}
+html[data-mode=dark] .otp-box{background:#1C1F22;color:#ECEEEA;border-color:#34383E}
+@media (max-width:480px){.otp-box{width:42px;height:50px;font-size:20px}}

@@ -4,7 +4,7 @@ const scrypt=promisify(derive)
 export const hashToken=t=>createHash('sha256').update(t).digest('hex')
 export const fail=(status,message)=>{const error=new Error(message);error.status=status;throw error}
 export function text(value,name,max=2000,required=true){if(typeof value!=='string'||value.length>max||(required&&!value.trim()))fail(400,`${name} is required and must be at most ${max} characters.`);return value.trim()}
-export function safeUser(u){return {id:u._id,learner_id:u._id,full_name:u.full_name,email:u.email,role:u.role,teacherStatus:u.teacherStatus||'not-applied',emailVerified:u.emailVerified!==false,profile:u.profile||{}}}
+export function safeUser(u){return {id:u._id,learner_id:u._id,full_name:u.full_name,email:u.email,role:u.role,teacherStatus:u.teacherStatus||'not-applied',emailVerified:u.role==='admin'||u.emailVerified!==false,profile:u.profile||{}}}
 export async function passwordHash(password){const salt=randomBytes(16).toString('hex');const key=await scrypt(password,salt,64);return `${salt}:${key.toString('hex')}`}
 // Well-formed but unwinnable hash: login verifies against this when the
 // email is unknown so unknown-email and wrong-password take the same time.

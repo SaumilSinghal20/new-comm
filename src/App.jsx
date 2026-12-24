@@ -8,7 +8,7 @@ import ThemeToggle from './ThemeToggle'
 import TeacherStudio from './TeacherStudio'
 import TeacherApply from './TeacherApply'
 import OAuthCallback from './pages/OAuthCallback'
-import { VerifyEmail, ForgotPassword, ResetPassword } from './AuthEmail'
+import { VerifyEmail, VerifyOtp, ForgotPassword, ResetPassword } from './AuthEmail'
 
 function ScrollToTop() {
   const { pathname } = useLocation()
@@ -48,6 +48,7 @@ export default function App() {
         <Route path="/onboarding" element={<GuidedOnboarding />} />
         <Route path="/oauth-callback" element={<OAuthCallback />} />
         <Route path="/verify-email" element={<VerifyEmail />} />
+        <Route path="/verify-otp" element={<VerifyOtp />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="*" element={<NotFound />} />

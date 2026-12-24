@@ -56,6 +56,7 @@ let server, base, db
 const sent = []
 async function fakeSend(message) { sent.push(message); return { sent: true } }
 const tokenFrom = message => message.text.match(/token=([0-9a-f]{64})/)[1]
+const otpFrom = message => message.text.match(/verification code: (\d{6})/)[1]
 
 async function request(path, body, token) {
   const response = await fetch(base + path, {
@@ -87,7 +88,7 @@ test('signup starts unverified, emails a 24h link, verify burns it once', async 
   assert.equal(signup.data.verificationEmailSent, true)
   const mail = sent.at(-1)
   assert.equal(mail.to, 'new@example.test')
-  assert.match(mail.subject, /Verify/)
+  assert.match(mail.subject, /verification code/)
   const stored = [...db.collection('authTokens').docs.values()].find(t => t.purpose === 'verify')
   assert.ok(Math.abs(stored.expiresAt - stored.createdAt - VERIFY_TTL_MS) < 1000)
   assert.ok(!JSON.stringify(stored).includes(tokenFrom(mail)), 'raw token must not be stored')
@@ -103,6 +104,7 @@ test('signup starts unverified, emails a 24h link, verify burns it once', async 
 test('existing accounts are grandfathered as verified and never emailed', async () => {
   assert.equal(isEmailVerified({}), true)
   assert.equal(isEmailVerified({ emailVerified: false }), false)
+  assert.equal(isEmailVerified({ role: 'admin', emailVerified: false }), true, 'admin never OTP-blocked')
   const login = await request('/auth/login', { email: 'legacy@example.test', password: 'legacy-password-1' })
   assert.equal(login.status, 200)
   assert.equal(login.data.emailVerified, true)
@@ -115,6 +117,7 @@ test('existing accounts are grandfathered as verified and never emailed', async 
 test('resend/forgot answer generically and resend invalidates the old link', async () => {
   await request('/auth/signup', { full_name: 'Second', email: 'second@example.test', password: 'second-password-1' })
   const firstToken = tokenFrom(sent.at(-1))
+  for (const doc of db.collection('authTokens').docs.values()) if (doc.purpose === 'otp') doc.lastSentAt = new Date(Date.now() - 61000)
   const known = await request('/auth/resend-verification', { email: 'second@example.test' })
   const unknown = await request('/auth/resend-verification', { email: 'nobody@example.test' })
   assert.deepEqual(known.data, unknown.data)
@@ -179,4 +182,45 @@ test('sendEmail: missing key is an honest skip, configured key posts to Resend',
   assert.equal(seen.url, 'https://api.resend.com/emails')
   assert.equal(seen.init.headers.Authorization, 'Bearer test-key')
   assert.match(JSON.parse(seen.init.body).from, /onboarding@resend\.dev/)
+})
+
+test('OTP: signup code verifies once, hashed at rest, wrong code generic', async () => {
+  const signup = await request('/auth/signup', { full_name: 'Otp User', email: 'otp@example.test', password: 'otp-password-1' })
+  assert.equal(signup.data.otpSent, true)
+  assert.equal(signup.data.resendAfterSeconds, 60)
+  const code = otpFrom(sent.at(-1))
+  assert.match(sent.at(-1).subject, new RegExp(code))
+  const stored = [...db.collection('authTokens').docs.values()].find(t => t.purpose === 'otp' && !t.usedAt)
+  assert.ok(stored)
+  assert.ok(!JSON.stringify(stored).includes(code), 'raw OTP must not be stored')
+  assert.ok(Math.abs(stored.expiresAt - stored.createdAt - 10 * 60 * 1000) < 1000)
+  const wrong = code === '000000' ? '111111' : '000000'
+  const bad = await request('/auth/verify-otp', { email: 'otp@example.test', code: wrong })
+  assert.equal(bad.status, 400)
+  const unknown = await request('/auth/verify-otp', { email: 'nobody@example.test', code })
+  assert.equal(unknown.status, 400)
+  assert.equal(unknown.data.error, bad.data.error, 'generic error, no account probing')
+  const ok = await request('/auth/verify-otp', { email: 'otp@example.test', code })
+  assert.equal(ok.status, 200)
+  assert.equal(ok.data.emailVerified, true)
+  const login = await request('/auth/login', { email: 'otp@example.test', password: 'otp-password-1' })
+  assert.equal(login.data.emailVerified, true)
+})
+
+test('OTP: resend cooldown, attempt cap burns code, expiry rejected', async () => {
+  await request('/auth/signup', { full_name: 'Cap User', email: 'cap@example.test', password: 'cap-password-1' })
+  const code = otpFrom(sent.at(-1))
+  const beforeCount = sent.length
+  const resend = await request('/auth/resend-verification', { email: 'cap@example.test' })
+  assert.equal(resend.status, 200)
+  assert.equal(sent.length, beforeCount, 'cooldown: no second email within 60s')
+  const wrong = code === '000000' ? '111111' : '000000'
+  for (let i = 0; i < 5; i++) assert.equal((await request('/auth/verify-otp', { email: 'cap@example.test', code: wrong })).status, 400)
+  assert.equal((await request('/auth/verify-otp', { email: 'cap@example.test', code })).status, 400, 'correct code rejected after 5 wrong attempts')
+  // Fresh code after cooldown, then expire it.
+  for (const doc of db.collection('authTokens').docs.values()) if (doc.purpose === 'otp') doc.lastSentAt = new Date(Date.now() - 61000)
+  await request('/auth/resend-verification', { email: 'cap@example.test' })
+  const fresh = otpFrom(sent.at(-1))
+  for (const doc of db.collection('authTokens').docs.values()) if (doc.purpose === 'otp' && !doc.usedAt) doc.expiresAt = new Date(Date.now() - 1000)
+  assert.equal((await request('/auth/verify-otp', { email: 'cap@example.test', code: fresh })).status, 400, 'expired OTP rejected')
 })
