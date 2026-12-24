@@ -474,3 +474,11 @@ html[data-mode=dark] .teacher-sign-out:hover{background:#24282E}
   .sample-preview{padding:14px}
   .error-boundary-card,.not-found-card{padding:22px}
 }
+
+/* ---- email verification notice (login/signup) ---- */
+.verify-notice{background:#F2F7F4;border:1px solid #CBDDD3;border-radius:8px;padding:16px 18px;margin:0 0 20px}
+.verify-notice b{font-size:14px}
+.verify-notice p{margin:6px 0 0!important;font-size:13px;line-height:1.6}
+.verify-notice-actions{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:14px}
+.verify-notice-actions .entry-button{margin-top:0!important}
+html[data-mode=dark] .verify-notice{background:#1E2B25;border-color:#2E4238}

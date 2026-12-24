@@ -85,12 +85,14 @@ export async function logout() {
   localStorage.removeItem('ap_token')
   localStorage.removeItem('ap_learner_id')
   localStorage.removeItem('ap_full_name')
+  localStorage.removeItem('ap_email_verified')
   }
 }
 
-function _storeSession({ token, learner_id, full_name, profile, role }) {
+function _storeSession({ token, learner_id, full_name, profile, role, emailVerified }) {
   localStorage.setItem('ap_profile',JSON.stringify(profile||{}))
   localStorage.setItem('ap_role',role||'student')
+  localStorage.setItem('ap_email_verified', emailVerified === false ? '0' : '1')
   localStorage.setItem('ap_token', token)
   localStorage.setItem('ap_learner_id', learner_id)
   localStorage.setItem('ap_full_name', full_name)
@@ -156,3 +158,23 @@ export async function searchContent(query, topK = 5) {
 
 
 export async function saveProfile(profile){return apiFetch('/api/profile',{method:'PUT',body:JSON.stringify(profile)})}
+
+// ---------------------------------------------------------------------------
+// Email verification + password reset
+// ---------------------------------------------------------------------------
+
+export async function verifyEmail(token) {
+  return apiFetch('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) })
+}
+
+export async function resendVerification(email) {
+  return apiFetch('/api/auth/resend-verification', { method: 'POST', body: JSON.stringify({ email }) })
+}
+
+export async function forgotPassword(email) {
+  return apiFetch('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) })
+}
+
+export async function resetPassword(token, password) {
+  return apiFetch('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, password }) })
+}

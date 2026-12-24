@@ -7,6 +7,8 @@ export async function connectDatabase(uri=process.env.MONGODB_URI||'mongodb://12
  const indexes=[
   ['users',{email:1},{unique:true}],
   ['sessions',{expiresAt:1},{expireAfterSeconds:0}],
+  ['authTokens',{expiresAt:1},{expireAfterSeconds:0}],
+  ['authTokens',{userId:1,purpose:1}],
   ['courses',{ownerId:1,title:1},{unique:true}],
   ['enrollments',{userId:1,courseId:1},{unique:true}],
   ['lectures',{ownerId:1}],

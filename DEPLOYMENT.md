@@ -73,3 +73,24 @@ Plain-text/HTML hosting errors are converted to readable retry messages at the N
 
 ## AI latency: audio extraction and warmup
 Transcription extracts 16 kHz mono Opus audio with ffmpeg in Node before forwarding to Flask, and again in Flask as a safety net, so Groq receives a few MB of speech audio instead of the raw video and long lectures stay under the 25 MB free-tier cap. The frontend pings GET /api/ai/health (Node really pings Flask /health) when the teacher workspace or student assistant opens, waking a sleeping free-tier AI service before the first AI click. Neither removes free-tier spin-down after 15 idle minutes; for production use an always-on instance.
+
+## Email verification and password reset (Resend)
+
+New sign-ups get a verification email (link valid 24 hours, single use) and
+the sign-in page offers forgot-password (reset link valid 1 hour, single
+use; resetting signs the account out everywhere). Accounts created before
+this feature have no `emailVerified` field and are treated as verified, so
+existing students/teachers are never locked out. Unverified new accounts can
+still sign in; the client shows a verify/resend notice.
+
+On the Render Node service set:
+- RESEND_API_KEY: API key from resend.com (server only, never in Vercel/Git)
+- EMAIL_FROM: sender, e.g. `CommunityLearn <onboarding@resend.dev>` for
+  testing; use an address on a domain verified in Resend for real users
+  (the resend.dev sender only delivers to the Resend account owner's inbox)
+- APP_URL=https://new-comm-seven.vercel.app (base for emailed links)
+
+Until RESEND_API_KEY is set, no mail is sent and nothing is faked: the server
+logs `[email] RESEND_API_KEY not set`, sign-up still works with verification
+pending, and forgot/resend return their generic message. Deploy Node and the
+frontend from the same commit; no Flask change is needed.
