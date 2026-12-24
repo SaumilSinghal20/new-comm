@@ -15,6 +15,10 @@ export function learningService(db){
  }
  function state(record,ctx){const index=ctx.records.findIndex(r=>r._id===record._id);if(index<0)fail(404,'Lecture not found.');const previous=ctx.records[index-1];return {...accessState(index,ctx.previewCount,ctx.fullAccess,!previous||ctx.passed.has(previous._id+':'+previous.published.revision)),position:index+1,passed:ctx.passed.has(record._id+':'+record.published.revision),preview:index<ctx.previewCount}}
  async function access(user,record){const course=await courses.findOne({_id:record.published.courseId});if(!course)fail(404,'Course not found.');const ctx=await context(user,course),s=state(record,ctx);if(s.locked)fail(403,s.reason);return ctx}
+ // Other published lectures in the same course that this student can
+ // already open, for lecture-chat fallback search. Locked lectures are
+ // never included, so their transcript/notes cannot leak through chat.
+ async function courseLectures(user,record){const course=await courses.findOne({_id:record.published.courseId});if(!course)return [];const ctx=await context(user,course);return ctx.records.filter(r=>r._id!==record._id&&!state(r,ctx).locked).slice(0,12).map(r=>({id:r._id,title:r.published.title,transcript:(r.published.transcript||'').slice(0,24000),notes:(r.published.notes||'').slice(0,8000)}))}
  async function award(userId,id,points,label,courseId){let result;try{result=await ledger.updateOne({_id:userId+':'+id},{$setOnInsert:{userId,courseId,points,label,createdAt:new Date()}},{upsert:true})}catch(e){if(e.code===11000)return 0;throw e}return result.upsertedCount?points:0}
  async function grade(user,record,score,total){
   const course=await courses.findOne({_id:record.published.courseId});if(!course)fail(404,'Course not found.');const ctx=await context(user,course),passed=score*100>=total*POLICY.passPercent
@@ -47,5 +51,5 @@ export function learningService(db){
    res.json({challenge:await challenges.findOne({_id:id}),policy:POLICY})
   })
  }
- return {access,grade,catalog,routes}
+ return {access,courseLectures,grade,catalog,routes}
 }

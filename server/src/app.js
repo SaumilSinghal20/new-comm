@@ -255,7 +255,7 @@ app.post('/api/auth/resend-verification',emailLimit,async(req,res)=>{const email
   const history=chatHistory(req.body.history)
   const result=await callAI('/internal/general-chat',{question,...(history?{history}:{})})
   if(typeof result.answer!=='string'||!result.answer.trim()||result.answer.length>6000)fail(502,'AI returned an invalid answer. Please retry.')
-  res.json({answer:result.answer,status:'general',scope:'general',sources:[],provider:result.provider})
+  res.json({answer:result.answer,status:'general',scope:'general',sources:[],provider:result.provider,disclaimer:result.disclaimer||'General answer — not from this lecture or your course. Check important facts with your teacher.'})
  })
  const photoUpload=multer({dest:temp,limits:{fileSize:5*1024*1024,files:1,fields:4,fieldSize:100000}})
  for(const operation of ['chat','photo-chat','image-question']){
@@ -264,9 +264,14 @@ app.post('/api/auth/resend-verification',emailLimit,async(req,res)=>{const email
    if(String(req.body.revision)!==String(lecture.revision))fail(409,'This lecture changed. Refresh before asking again.')
    const question=text(req.body.question||'','Question',2000,operation==='chat')
    // Only server-owned published context is sent; never browser sources or quiz keys.
-   const context={transcript:lecture.transcript||'',notes:lecture.notes||''}
+   const context={id:req.params.id,title:lecture.title||'',course:lecture.course||'',transcript:lecture.transcript||'',notes:lecture.notes||''}
    const history=chatHistory(req.body.history)
-   const body=operation==='chat'?{question,lecture:context,...(history?{history}:{})}:await imageForm(req.file,question,context)
+   // For text chat, also send other unlocked lectures in the same course so
+   // a question this lecture does not cover can be answered from them,
+   // cited by lecture name, instead of a dead-end refusal.
+   let courseLectures=[]
+   if(operation==='chat'){const record=await lectures.findOne({_id:req.params.id,published:{$ne:null}});if(record)courseLectures=await learning.courseLectures(req.user,record)}
+   const body=operation==='chat'?{question,lecture:context,course_lectures:courseLectures,...(history?{history}:{})}:await imageForm(req.file,question,context)
    if(operation!=='chat'&&history)body.append('history',JSON.stringify(history))
    const result=await callAI('/internal/lecture/'+operation,body)
    const current=await accessible(req)

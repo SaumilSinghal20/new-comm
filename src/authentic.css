@@ -489,3 +489,11 @@ html[data-mode=dark] .verify-notice{background:#1E2B25;border-color:#2E4238}
 .otp-resend{background:none;border:0;padding:0;cursor:pointer;font:inherit;color:#176F5C;font-weight:600}
 html[data-mode=dark] .otp-box{background:#1C1F22;color:#ECEEEA;border-color:#34383E}
 @media (max-width:480px){.otp-box{width:42px;height:50px;font-size:20px}}
+
+/* lecture chat: no dead end when a question is not covered */
+.chat-next-steps{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.chat-actions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.chat-next-steps small{display:block;color:var(--muted);line-height:1.6}
+.chat-suggestions-label{font-size:12px;font-weight:600;margin:14px 0 8px}
+.chat-next-steps .suggestions{margin-bottom:0}
+html[data-mode=dark] .chat-next-steps{border-top-color:#33383F}

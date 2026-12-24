@@ -158,8 +158,23 @@ def create_app():
         for key in ['transcript', 'notes']:
             if not isinstance(lecture.get(key, ''), str) or len(lecture.get(key, '')) > 100000:
                 raise ValueError('Invalid lecture context.')
+        for key in ['id', 'title', 'course']:
+            if not isinstance(lecture.get(key, ''), str) or len(lecture.get(key, '')) > 200:
+                raise ValueError('Invalid lecture context.')
         if operation == 'chat':
-            return jsonify(answer_lecture(text_input(data, 'question', 2000), lecture, data.get('history')))
+            # Other lectures in the same course, supplied by Node only for
+            # lectures this student can already open; searched when the
+            # current lecture does not cover the question.
+            course_lectures = data.get('course_lectures') or []
+            if not isinstance(course_lectures, list) or len(course_lectures) > 12:
+                raise ValueError('Invalid course context.')
+            for other in course_lectures:
+                if not isinstance(other, dict):
+                    raise ValueError('Invalid course context.')
+                for key, limit in [('id', 200), ('title', 200), ('transcript', 24000), ('notes', 8000)]:
+                    if not isinstance(other.get(key, ''), str) or len(other.get(key, '')) > limit:
+                        raise ValueError('Invalid course context.')
+            return jsonify(answer_lecture(text_input(data, 'question', 2000), lecture, data.get('history'), course_lectures))
         files = request.files.getlist('image')
         if len(files) != 1:
             raise ValueError('Upload one question photo.')

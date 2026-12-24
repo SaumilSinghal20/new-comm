@@ -75,4 +75,39 @@ class ChatRouteTests(unittest.TestCase):
             return {'answer':'Must not be returned','sources':[]}
         with patch('ai_service.lecture_chat.answer_lecture',side_effect=answer):
             self.assertEqual(self.client.post('/student/lectures/'+draft['id']+'/chat',json={'question':'Explain','revision':1}).status_code,404)
+
+class NotCoveredFallbackTests(unittest.TestCase):
+    LECTURE={'id':'l1','title':'Integration Basics','transcript':'Integration finds area under a curve.','notes':'# Definite integrals\nArea under curve.'}
+    OTHER=[{'id':'l2','title':'Tokens and Embeddings','transcript':'A token is a unit of text that a model reads. Tokens are converted to embeddings.','notes':''}]
+    def test_other_course_lecture_answers_and_is_cited(self):
+        calls=[]
+        def generate(task,source,validate):
+            calls.append(source)
+            # First call: current lecture does not cover it. Second: course lecture does.
+            data={'covered':len(calls)>1,'answer':'A token is a unit of text.','citations':[1] if len(calls)>1 else []}
+            validate(data);return data,'groq'
+        with patch('ai_service.lecture_chat.generate',side_effect=generate):
+            result=answer_lecture('what is tokens',self.LECTURE,course_lectures=self.OTHER)
+        self.assertEqual(result['status'],'answered-other-lecture')
+        self.assertEqual(result['source_lecture']['title'],'Tokens and Embeddings')
+        self.assertIn('Tokens and Embeddings',result['answer'])
+        self.assertIn('Tokens and Embeddings',result['sources'][0]['label'])
+    def test_not_covered_anywhere_offers_actions_and_suggestions(self):
+        def generate(task,source,validate):
+            data={'covered':False,'answer':'Not covered.','citations':[]};validate(data);return data,'groq'
+        with patch('ai_service.lecture_chat.generate',side_effect=generate):
+            result=answer_lecture('Who won the football match?',self.LECTURE,course_lectures=self.OTHER)
+        self.assertEqual(result['status'],'not-covered')
+        self.assertEqual(result['actions'],['general','ask-teacher'])
+        self.assertTrue(result['searched_course'])
+        self.assertIn('other lectures',result['answer'])
+        self.assertTrue(any('Integration Basics' in s for s in result['suggestions']))
+        self.assertTrue(any('definite integrals' in s.lower() for s in result['suggestions']))
+    def test_no_transcript_still_searches_course(self):
+        def generate(task,source,validate):
+            data={'covered':True,'answer':'A token is a unit of text.','citations':[1]};validate(data);return data,'groq'
+        with patch('ai_service.lecture_chat.generate',side_effect=generate):
+            result=answer_lecture('what is tokens',{'id':'l1','title':'Empty'},course_lectures=self.OTHER)
+        self.assertEqual(result['status'],'answered-other-lecture')
+
 if __name__=='__main__':unittest.main()
