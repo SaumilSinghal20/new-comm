@@ -1,23 +1,241 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {contentApi,warmAi} from './contentApi'
 import {COURSES,validateAssignment} from './finalModel'
 import {useFinalState,callAssignmentAI} from './finalState'
 import {saveMedia,getMedia,download} from './teacherStorage'
 import './final.css'
+
 const blankQuestion=()=>({prompt:'',solution:'',rubric:''})
-function newDraft(){return {id:crypto.randomUUID(),courseId:'web',title:'Course final assignment',count:20,points:100,deadline:'',brief:'',lectureId:'',difficulty:'mixed',questionType:'mixed',questions:[],reviewed:false,status:'Draft',source:'Teacher'}}
+function newDraft(){return {id:'',courseId:'web',title:'Course final assignment',count:20,points:100,deadline:'',brief:'',lectureId:'',lectureTitle:'',difficulty:'mixed',questionType:'mixed',questions:[],reviewed:false,status:'Draft',source:'Teacher'}}
+const fmtDate=v=>v?new Date(v).toLocaleString([],{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):''
+
 export default function TeacherAssignments(){
- const [state,update]=useFinalState(),[draft,setDraft]=useState(newDraft),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[lectures,setLectures]=useState(null),[lectureError,setLectureError]=useState('')
- useEffect(()=>{warmAi();contentApi('/teacher/lectures').then(d=>setLectures(d.lectures||[])).catch(e=>{setLectures([]);setLectureError(e.message)})},[])
+ const [state,update]=useFinalState()
+ const [draft,setDraft]=useState(newDraft)
+ const [busy,setBusy]=useState(false)
+ const [lectures,setLectures]=useState(null)
+ const [lectureError,setLectureError]=useState('')
+ const [recent,setRecent]=useState(null) // null = loading
+ const [recentError,setRecentError]=useState('')
+ // One clear status area: generating (with elapsed) / success / failed.
+ const [status,setStatus]=useState({kind:'idle',text:''})
+ const [elapsed,setElapsed]=useState(0)
+ const draftRef=useRef(null)
+ const startedRef=useRef(0)
+
+ const scrollToDraft=()=>requestAnimationFrame(()=>draftRef.current?.scrollIntoView({behavior:'smooth',block:'start'}))
+
+ async function loadRecent(openLatest=false){
+  try{
+   const d=await contentApi('/teacher/assignments')
+   const list=d.assignments||[]
+   setRecent(list);setRecentError('')
+   if(openLatest&&list.length){
+    const latest=await contentApi('/teacher/assignments/'+list[0].id)
+    if(latest.assignment?.questions?.length){
+     setDraft({...newDraft(),...latest.assignment})
+     setStatus({kind:'success',text:`Restored your last generated assignment: ${latest.assignment.questions.length} questions${latest.assignment.lectureTitle?' from “'+latest.assignment.lectureTitle+'”':''}, saved ${fmtDate(latest.assignment.updatedAt)}. It is open below — review, edit, then release.`})
+    }
+   }
+   return list
+  }catch(e){setRecent([]);setRecentError(e.message);return []}
+ }
+
+ useEffect(()=>{warmAi()
+  contentApi('/teacher/lectures').then(d=>setLectures(d.lectures||[])).catch(e=>{setLectures([]);setLectureError(e.message)})
+  loadRecent(true)
+ },[])
+
+ useEffect(()=>{
+  if(status.kind!=='generating')return
+  const t=setInterval(()=>setElapsed(Math.floor((Date.now()-startedRef.current)/1000)),1000)
+  return ()=>clearInterval(t)
+ },[status.kind])
+
  const selectedLecture=(lectures||[]).find(l=>l.id===draft.lectureId)
- const transcriptReady=!!(selectedLecture&&(selectedLecture.transcript||'').trim()||selectedLecture&&(selectedLecture.notes||'').trim())
+ const transcriptReady=!!(selectedLecture&&((selectedLecture.transcript||'').trim()||(selectedLecture.notes||'').trim()))
  const released=draft.status==='Released'
  const edit=patch=>setDraft(d=>({...d,...patch,reviewed:false}))
- function save(release=false){try{if(release){const error=validateAssignment(draft);if(error)throw new Error(error);if(Date.parse(draft.deadline)<=Date.now())throw new Error('Choose a future deadline before releasing.')}const next={...draft,status:release?'Released':'Draft'};update(s=>{if(s.assignments.some(a=>a.id===draft.id&&a.status==='Released'))throw new Error('Released assignments cannot be changed. Create a new draft.');if(release&&s.assignments.some(a=>a.courseId===draft.courseId&&a.status==='Released'))throw new Error('This course already has a released final assignment.');return {...s,assignments:[...s.assignments.filter(a=>a.id!==next.id),next]}});setDraft(next);setMessage(release?'Released to the student preview. Questions, deadline and solutions are now locked.':'Assignment draft saved on this device.')}catch(e){setMessage(e.message)}}
- function receiveQuestions(data,source){if(!Array.isArray(data.questions)||data.questions.length!==draft.count||data.questions.some(q=>typeof q.prompt!=='string'||typeof q.solution!=='string'||typeof q.rubric!=='string'))throw new Error('Expected '+draft.count+' questions with prompt, solution and rubric text.');edit({questions:data.questions,source});setMessage('Draft ready. Review every question, written solution and rubric before release.')}
- async function generate(){setBusy(true);setMessage('');try{if(!draft.lectureId)throw new Error('Select one of your lecture videos first. The assignment is created from that lecture.');if(selectedLecture&&!transcriptReady)throw new Error('This lecture has no transcript or notes yet. Open the Lectures tab, transcribe the video or add notes, save it, then come back.');receiveQuestions(await callAssignmentAI('/teacher/assignments/generate',{lectureId:draft.lectureId,title:draft.title,count:draft.count,teacherPrompt:draft.brief,difficulty:draft.difficulty||'mixed',questionType:draft.questionType||'mixed'}),'AI draft')}catch(e){setMessage(e.message)}finally{setBusy(false)}}
- async function upload(e){const file=e.target.files[0];e.target.value='';if(!file)return;setBusy(true);try{if(!/\.(pdf|docx|txt)$/i.test(file.name)||file.size>20*1024*1024)throw new Error('Choose PDF, DOCX or TXT up to 20 MB.');const id=crypto.randomUUID();await saveMedia(id,file);edit({paper:{id,name:file.name},source:'Teacher upload'});setMessage('Assignment paper attached. Add the matching numbered prompts, solutions and rubrics below for online answers and AI grading.')}catch(e){setMessage(e.message)}finally{setBusy(false)}}
- async function downloadPaper(){try{const blob=await getMedia(draft.paper.id);if(!blob)throw new Error('This file is unavailable on this device.');download(draft.paper.name,blob,blob.type)}catch(e){setMessage(e.message)}}
+
+ function fail(text){setStatus({kind:'error',text})}
+
+ async function persist(next){
+  // Server is the source of truth; local preview state mirrors it so the
+  // student preview / submissions flow keeps working on this device.
+  const saved=next.id&&recent?.some(a=>a.id===next.id)
+   ?(await contentApi('/teacher/assignments/'+next.id,{method:'PUT',body:next})).assignment
+   :(await contentApi('/teacher/assignments',{body:next})).assignment
+  update(s=>({...s,assignments:[...s.assignments.filter(a=>a.id!==saved.id),saved]}))
+  setDraft({...newDraft(),...saved})
+  await loadRecent(false)
+  return saved
+ }
+
+ async function save(release=false){
+  setBusy(true)
+  try{
+   if(release){
+    const error=validateAssignment(draft);if(error)throw new Error(error)
+    if(Date.parse(draft.deadline)<=Date.now())throw new Error('Choose a future deadline before releasing.')
+    if(state.assignments.some(a=>a.id!==draft.id&&a.courseId===draft.courseId&&a.status==='Released'))throw new Error('This course already has a released final assignment.')
+   }
+   const saved=await persist({...draft,status:release?'Released':'Draft'})
+   setStatus({kind:'success',text:release?'Released. Questions, deadline and solutions are now locked.':`Draft saved — ${saved.questions.length} questions. It will still be here after refresh, under Recent assignments.`})
+   scrollToDraft()
+  }catch(e){fail(e.message)}finally{setBusy(false)}
+ }
+
+ function checkQuestions(data){
+  if(!Array.isArray(data.questions)||data.questions.length!==draft.count||data.questions.some(q=>typeof q.prompt!=='string'||typeof q.solution!=='string'||typeof q.rubric!=='string'))
+   throw new Error('Expected '+draft.count+' questions with prompt, solution and rubric text.')
+ }
+
+ async function generate(){
+  if(!draft.lectureId){fail('Select one of your lecture videos first. The assignment is created from that lecture.');return}
+  if(selectedLecture&&!transcriptReady){fail('This lecture has no transcript or notes yet. Open the Lectures tab, transcribe the video or add notes, save it, then come back.');return}
+  setBusy(true);startedRef.current=Date.now();setElapsed(0)
+  setStatus({kind:'generating',text:`Generating ${draft.count} questions from “${selectedLecture?.title||'your lecture'}”…`})
+  try{
+   const data=await callAssignmentAI('/teacher/assignments/generate',{lectureId:draft.lectureId,courseId:draft.courseId,title:draft.title,count:draft.count,points:draft.points,deadline:draft.deadline,teacherPrompt:draft.brief,difficulty:draft.difficulty||'mixed',questionType:draft.questionType||'mixed'})
+   checkQuestions(data)
+   const saved=data.assignment?{...newDraft(),...data.assignment}:{...draft,questions:data.questions,source:'AI draft',lectureTitle:data.lectureTitle||selectedLecture?.title||''}
+   setDraft(saved)
+   update(s=>({...s,assignments:[...s.assignments.filter(a=>a.id!==saved.id),saved]}))
+   await loadRecent(false)
+   setStatus({kind:'success',text:`Assignment generated and saved: ${saved.questions.length} questions from “${saved.lectureTitle||selectedLecture?.title||'your lecture'}”. Review every question, solution and rubric below, then release. Refresh-safe — find it anytime under Recent assignments.`})
+   scrollToDraft()
+  }catch(e){
+   fail('Generation failed: '+e.message+' Nothing was saved. Check the lecture and prompt, then retry — fewer questions (20–25) is faster.')
+  }finally{setBusy(false)}
+ }
+
+ async function openRecent(id){
+  setBusy(true)
+  try{
+   const d=await contentApi('/teacher/assignments/'+id)
+   setDraft({...newDraft(),...d.assignment})
+   setStatus({kind:'success',text:`Opened “${d.assignment.title}” — ${d.assignment.questions.length} questions, ${d.assignment.status}, last saved ${fmtDate(d.assignment.updatedAt)}.`})
+   scrollToDraft()
+  }catch(e){fail(e.message)}finally{setBusy(false)}
+ }
+
+ async function upload(e){
+  const file=e.target.files[0];e.target.value='';if(!file)return;setBusy(true)
+  try{
+   if(!/\.(pdf|docx|txt)$/i.test(file.name)||file.size>20*1024*1024)throw new Error('Choose PDF, DOCX or TXT up to 20 MB.')
+   const id=crypto.randomUUID();await saveMedia(id,file)
+   edit({paper:{id,name:file.name},source:'Teacher upload'})
+   setStatus({kind:'success',text:'Assignment paper attached. Add the matching numbered prompts, solutions and rubrics below.'})
+  }catch(err){fail(err.message)}finally{setBusy(false)}
+ }
+ async function downloadPaper(){
+  try{const blob=await getMedia(draft.paper.id);if(!blob)throw new Error('This file is unavailable on this device.');download(draft.paper.name,blob,blob.type)}catch(e){fail(e.message)}
+ }
+
  const submissions=state.submissions.filter(s=>s.assignmentId===draft.id)
- return <div className="final-space"><div className="final-hero"><span className="final-kicker">FINAL ASSIGNMENT</span><h2>Final assignment</h2><p>Create the assignment, review the questions and solutions, then release it to students.</p><div className="final-steps"><span>01 Prepare</span><span>02 Review & release</span><span>03 Submit & learn</span></div></div><div className="final-toolbar"><label>Saved assignments<select aria-label="Saved assignments" value={state.assignments.some(a=>a.id===draft.id)?draft.id:''} onChange={e=>{const a=state.assignments.find(a=>a.id===e.target.value);if(a){setDraft(a);setMessage('')}}}><option value="">New unsaved draft</option>{state.assignments.map(a=><option value={a.id} key={a.id}>{a.title} · {a.status}</option>)}</select></label><button className="t-button secondary" disabled={busy} onClick={()=>{setDraft(newDraft());setMessage('')}}>＋ New assignment</button></div><section className="t-panel"><div className="t-section-heading"><h3>Assignment details</h3><span className="t-status">{draft.status} · {draft.source}</span></div><fieldset disabled={released||busy} className="final-fields"><div className="final-grid"><label>Course<select value={draft.courseId} onChange={e=>edit({courseId:e.target.value})}>{COURSES.map(([id,name])=><option value={id} key={id}>{name}</option>)}</select></label><label>Assignment title<input maxLength={120} value={draft.title} onChange={e=>edit({title:e.target.value})}/></label><label>Number of questions<input type="number" min="20" max="100" value={draft.count} onChange={e=>edit({count:Number(e.target.value)})}/></label><label>Submission deadline (your local time)<input type="datetime-local" value={draft.deadline} onChange={e=>edit({deadline:e.target.value})}/></label><label>On-time reward points<input type="number" min="0" max="1000" value={draft.points} onChange={e=>edit({points:Number(e.target.value)})}/></label></div><label>Lecture video for this assignment<select aria-label="Lecture video" value={draft.lectureId||''} onChange={e=>edit({lectureId:e.target.value})}><option value="">{lectures===null?'Loading your lectures…':'Select a lecture video'}</option>{(lectures||[]).map(l=><option value={l.id} key={l.id}>{l.title} · {l.course} · {l.published?'Published':'Draft'} · {(l.transcript||'').trim()?'Transcript ready':(l.notes||'').trim()?'Notes ready':'No transcript yet'}</option>)}</select></label>{lectureError&&<p className="final-muted">Could not load your lectures: {lectureError}</p>}{lectures!==null&&!lectures.length&&!lectureError&&<p className="final-muted">No lecture videos yet. Add one in the Lectures tab, transcribe it, then generate an assignment from it.</p>}{selectedLecture&&<p className="final-muted">{selectedLecture.videoName||selectedLecture.video?.name||'Lecture video'}{selectedLecture.video?.size?' · '+Math.max(1,Math.round(selectedLecture.video.size/1048576))+' MB':''} · {transcriptReady?'Questions will be based only on this lecture.':'No transcript or notes yet — transcribe this video in the Lectures tab first.'}</p>}<div className="final-grid"><label>Difficulty<select value={draft.difficulty||'mixed'} onChange={e=>edit({difficulty:e.target.value})}><option value="mixed">Mixed</option><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label><label>Question type<select value={draft.questionType||'mixed'} onChange={e=>edit({questionType:e.target.value})}><option value="mixed">Mixed</option><option value="conceptual">Conceptual</option><option value="application">Application</option><option value="numerical">Numerical</option><option value="practical">Practical task</option></select></label></div><label>Your prompt for the AI (optional)<textarea value={draft.brief} maxLength={12000} onChange={e=>edit({brief:e.target.value})} placeholder="e.g. Focus on the examples from this lecture. More reasoning questions, include one practical task…"/></label><div className="final-toolbar"><button type="button" className="t-button" disabled={busy} onClick={generate}>{busy?'Generating draft…':'Generate assignment & solutions with AI'}</button><button type="button" className="t-button secondary" onClick={()=>{if(!Number.isInteger(draft.count)||draft.count<20||draft.count>100){setMessage('Choose 20–100 questions.');return}edit({questions:Array.from({length:draft.count},(_,i)=>draft.questions[i]||blankQuestion())});setMessage('Question editor ready. Existing questions within the selected count were kept.')}}>Prepare manual question editor</button></div><p className="final-muted">Select a lecture video, add your prompt, then generate. Questions come only from that lecture's transcript and notes. 20–25 questions is a typical starting point; increase up to 100 for a larger assessment. AI drafts always need your review before release.</p><div className="final-grid"><label>Upload your assignment paper<input type="file" accept=".pdf,.docx,.txt" onChange={upload}/></label><label>Import questions & solutions (JSON)<input type="file" accept=".json" onChange={async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>2*1024*1024)throw new Error('JSON must be under 2 MB.');receiveQuestions(JSON.parse(await f.text()),'Teacher import')}catch(err){setMessage(err.message)}}}/></label></div><button className="t-text-button" type="button" onClick={()=>download('assignment-template.json',JSON.stringify({questions:Array.from({length:Number.isInteger(draft.count)&&draft.count>=20&&draft.count<=100?draft.count:20},(_,i)=>({prompt:'Question '+(i+1)+': replace with your course question',solution:'Replace with a complete written solution.',rubric:'Replace with the criteria for a score out of 10.'}))},null,2),'application/json')}>Download import template ↓</button></fieldset>{draft.paper&&<div className="final-toolbar"><button className="t-text-button" onClick={downloadPaper}>{draft.paper.name} ↓</button>{!released&&<button className="t-text-button" disabled={busy} onClick={()=>edit({paper:null})}>Remove paper</button>}</div>}<div className="final-question-list">{draft.questions.map((q,i)=><details className="final-question" key={i}><summary>Question {i+1} <span>{q.prompt||'Write a question'}</span></summary><fieldset className="final-fields" disabled={released||busy}>{[['prompt','Question'],['solution','Written solution — shown after submission'],['rubric','Grading rubric — score out of 10']].map(([key,label])=><label key={key}>{label}<textarea maxLength={10000} value={q[key]} onChange={e=>edit({questions:draft.questions.map((v,j)=>j===i?{...v,[key]:e.target.value}:v)})}/></label>)}</fieldset></details>)}</div>{!released&&<><label className="final-check"><input type="checkbox" disabled={busy} checked={draft.reviewed} onChange={e=>setDraft({...draft,reviewed:e.target.checked})}/>I reviewed every question, solution and rubric, and checked the deadline.</label><div className="final-toolbar"><button className="t-button secondary" disabled={busy} onClick={()=>save(false)}>Save draft</button><button className="t-button" disabled={busy||!draft.reviewed} onClick={()=>save(true)}>Release to student preview ↗</button></div></>}{released&&<p className="final-muted">Released assignments are locked so submitted work and deadlines stay consistent.</p>}{message&&<p className="final-notice" role="status">{message}</p>}</section><section className="t-panel"><h3>Submissions <span>{submissions.length}</span></h3>{submissions.length?submissions.map(s=><details className="final-question" key={s.id}><summary>{s.user} · {s.onTime?'On time':'Late'} · {s.grading?'AI checked':'Awaiting AI check'}</summary><p>{new Date(s.submittedAt).toLocaleString()} · {s.points} preview points</p>{s.answers.map((answer,i)=><div key={i}><h4>Question {i+1}</h4><p className="final-written">{answer}</p>{s.grading&&<p>{s.grading.results[i].score}/10 · {s.grading.results[i].feedback}</p>}</div>)}</details>):<p>No submissions yet. Students unlock this after all four preview lecture quizzes.</p>}</section><p className="final-muted">Local preview only. Production release, deadlines, answer protection and course access must be enforced by the backend.</p></div>
+ const batches=Math.ceil(draft.count/10)
+
+ return <div className="final-space">
+  <div className="final-hero"><span className="final-kicker">FINAL ASSIGNMENT</span><h2>Final assignment</h2>
+   <p>Pick a lecture video, add your prompt, generate. The draft is saved automatically and stays here after refresh.</p>
+   <div className="final-steps"><span>01 Generate</span><span>02 Review &amp; release</span><span>03 Submit &amp; learn</span></div></div>
+
+  {status.kind!=='idle'&&<div className={'assignment-status '+status.kind} role="status" aria-live="polite">
+   <strong>{status.kind==='generating'?'Generating…':status.kind==='success'?'Done':'Not generated'}</strong>
+   <span>{status.text}{status.kind==='generating'&&<> Elapsed {elapsed}s. Questions are written in batches of 10 ({batches} batch{batches>1?'es':''} for {draft.count}), so this can take 1–2 minutes. Keep this tab open.</>}</span>
+   {status.kind==='error'&&<button type="button" className="t-button secondary" disabled={busy} onClick={generate}>Retry generation</button>}
+   {status.kind==='success'&&draft.questions.length>0&&<button type="button" className="t-button secondary" onClick={scrollToDraft}>View {draft.questions.length} questions</button>}
+  </div>}
+
+  <section className="t-panel">
+   <div className="t-section-heading"><h3>Recent assignments</h3><span className="t-status">{recent===null?'Loading…':recent.length+' saved'}</span></div>
+   {recentError&&<p className="final-muted">Could not load saved assignments: {recentError}</p>}
+   {recent!==null&&!recent.length&&!recentError&&<p className="final-muted">No saved assignments yet. Generate one below — it will appear here and survive refresh.</p>}
+   <div className="assignment-recent">
+    {(recent||[]).map(a=><div className={'assignment-recent-row'+(a.id===draft.id?' active':'')} key={a.id}>
+     <div><strong>{a.title}</strong><small>{a.questionCount} questions{a.lectureTitle?' · from “'+a.lectureTitle+'”':''} · {a.status} · {a.source} · saved {fmtDate(a.updatedAt)}</small></div>
+     <button type="button" className="t-button secondary" disabled={busy||a.id===draft.id} onClick={()=>openRecent(a.id)}>{a.id===draft.id?'Open below':'View / Edit'}</button>
+    </div>)}
+   </div>
+   <div className="final-toolbar"><span className="final-muted">Saved on the server under your teacher account — not just this browser.</span>
+    <button className="t-button secondary" disabled={busy} onClick={()=>{setDraft(newDraft());setStatus({kind:'idle',text:''})}}>＋ New assignment</button></div>
+  </section>
+
+  <section className="t-panel" ref={draftRef}>
+   <div className="t-section-heading"><h3>{draft.questions.length?'Generated assignment — review it here':'Assignment details'}</h3>
+    <span className="t-status">{draft.status} · {draft.source}{draft.questions.length?' · '+draft.questions.length+' questions':''}</span></div>
+
+   {draft.questions.length>0&&<div className="assignment-summary">
+    <span><strong>{draft.questions.length}</strong> questions</span>
+    <span>Lecture: <strong>{draft.lectureTitle||selectedLecture?.title||'—'}</strong></span>
+    <span>Status: <strong>{draft.status}</strong></span>
+    <span>{draft.id?'Saved on server':'Not saved yet — press Save draft'}</span>
+    {!released&&<button type="button" className="t-button secondary" disabled={busy} onClick={()=>save(false)}>Save edits</button>}
+   </div>}
+
+   <fieldset disabled={released||busy} className="final-fields">
+    <div className="final-grid">
+     <label>Course<select value={draft.courseId} onChange={e=>edit({courseId:e.target.value})}>{COURSES.map(([id,name])=><option value={id} key={id}>{name}</option>)}</select></label>
+     <label>Assignment title<input maxLength={120} value={draft.title} onChange={e=>edit({title:e.target.value})}/></label>
+     <label>Number of questions<input type="number" min="20" max="100" value={draft.count} onChange={e=>edit({count:Number(e.target.value)})}/></label>
+     <label>Submission deadline (your local time)<input type="datetime-local" value={draft.deadline} onChange={e=>edit({deadline:e.target.value})}/></label>
+     <label>On-time reward points<input type="number" min="0" max="1000" value={draft.points} onChange={e=>edit({points:Number(e.target.value)})}/></label>
+    </div>
+    <label>Lecture video for this assignment
+     <select aria-label="Lecture video" value={draft.lectureId||''} onChange={e=>{const l=(lectures||[]).find(v=>v.id===e.target.value);edit({lectureId:e.target.value,lectureTitle:l?.title||''})}}>
+      <option value="">{lectures===null?'Loading your lectures…':'Select a lecture video'}</option>
+      {(lectures||[]).map(l=><option value={l.id} key={l.id}>{l.title} · {l.course} · {l.published?'Published':'Draft'} · {(l.transcript||'').trim()?'Transcript ready':(l.notes||'').trim()?'Notes ready':'No transcript yet'}</option>)}
+     </select></label>
+    {lectureError&&<p className="final-muted">Could not load your lectures: {lectureError}</p>}
+    {lectures!==null&&!lectures.length&&!lectureError&&<p className="final-muted">No lecture videos yet. Add one in the Lectures tab, transcribe it, then generate an assignment from it.</p>}
+    {selectedLecture&&<p className="final-muted">{selectedLecture.videoName||selectedLecture.video?.name||'Lecture video'}{selectedLecture.video?.size?' · '+Math.max(1,Math.round(selectedLecture.video.size/1048576))+' MB':''} · {transcriptReady?'Questions will be based only on this lecture.':'No transcript or notes yet — transcribe this video in the Lectures tab first.'}</p>}
+    <div className="final-grid">
+     <label>Difficulty<select value={draft.difficulty||'mixed'} onChange={e=>edit({difficulty:e.target.value})}><option value="mixed">Mixed</option><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label>
+     <label>Question type<select value={draft.questionType||'mixed'} onChange={e=>edit({questionType:e.target.value})}><option value="mixed">Mixed</option><option value="conceptual">Conceptual</option><option value="application">Application</option><option value="numerical">Numerical</option><option value="practical">Practical task</option></select></label>
+    </div>
+    <label>Your prompt for the AI (optional)<textarea value={draft.brief} maxLength={12000} onChange={e=>edit({brief:e.target.value})} placeholder="e.g. Focus on the examples from this lecture. More reasoning questions, include one practical task…"/></label>
+    <div className="final-toolbar">
+     <button type="button" className="t-button" disabled={busy} onClick={generate}>{busy&&status.kind==='generating'?`Generating… ${elapsed}s`:'Generate assignment & solutions with AI'}</button>
+     <button type="button" className="t-button secondary" disabled={busy} onClick={()=>{if(!Number.isInteger(draft.count)||draft.count<20||draft.count>100){fail('Choose 20–100 questions.');return}edit({questions:Array.from({length:draft.count},(_,i)=>draft.questions[i]||blankQuestion())});setStatus({kind:'success',text:'Question editor ready below. Existing questions within the selected count were kept.'});scrollToDraft()}}>Prepare manual question editor</button>
+    </div>
+    <p className="final-muted">Select a lecture video, add your prompt, then generate. The draft saves automatically when generation finishes — you will see a green “Done” box with the question count, and the questions open below. 20–25 questions is a typical starting point.</p>
+    <div className="final-grid">
+     <label>Upload your assignment paper<input type="file" accept=".pdf,.docx,.txt" onChange={upload}/></label>
+     <label>Import questions &amp; solutions (JSON)<input type="file" accept=".json" onChange={async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{if(f.size>2*1024*1024)throw new Error('JSON must be under 2 MB.');const data=JSON.parse(await f.text());checkQuestions(data);edit({questions:data.questions,source:'Teacher import'});setStatus({kind:'success',text:`Imported ${data.questions.length} questions below. Press Save draft to keep them after refresh.`});scrollToDraft()}catch(err){fail(err.message)}}}/></label>
+    </div>
+    <button className="t-text-button" type="button" onClick={()=>download('assignment-template.json',JSON.stringify({questions:Array.from({length:Number.isInteger(draft.count)&&draft.count>=20&&draft.count<=100?draft.count:20},(_,i)=>({prompt:'Question '+(i+1)+': replace with your course question',solution:'Replace with a complete written solution.',rubric:'Replace with the criteria for a score out of 10.'}))},null,2),'application/json')}>Download import template ↓</button>
+   </fieldset>
+
+   {draft.paper&&<div className="final-toolbar"><button className="t-text-button" onClick={downloadPaper}>{draft.paper.name} ↓</button>{!released&&<button className="t-text-button" disabled={busy} onClick={()=>edit({paper:null})}>Remove paper</button>}</div>}
+
+   {draft.questions.length>0
+    ?<div className="final-question-list">
+      <h4 className="assignment-questions-heading">{draft.questions.length} questions — click any question to see its solution and rubric</h4>
+      {draft.questions.map((q,i)=><details className="final-question" key={i} open={i===0}>
+       <summary>Question {i+1} <span>{q.prompt||'Write a question'}</span></summary>
+       <fieldset className="final-fields" disabled={released||busy}>
+        {[['prompt','Question'],['solution','Written solution — shown after submission'],['rubric','Grading rubric — score out of 10']].map(([key,label])=>
+         <label key={key}>{label}<textarea maxLength={10000} value={q[key]} onChange={e=>edit({questions:draft.questions.map((v,j)=>j===i?{...v,[key]:e.target.value}:v)})}/></label>)}
+       </fieldset></details>)}
+     </div>
+    :<p className="final-muted">No questions yet. Generate from a lecture above, import JSON, or prepare the manual editor — generated questions will appear here.</p>}
+
+   {!released&&<>
+    <label className="final-check"><input type="checkbox" disabled={busy} checked={draft.reviewed} onChange={e=>setDraft({...draft,reviewed:e.target.checked})}/>I reviewed every question, solution and rubric, and checked the deadline.</label>
+    <div className="final-toolbar">
+     <button className="t-button secondary" disabled={busy} onClick={()=>save(false)}>Save draft</button>
+     <button className="t-button" disabled={busy||!draft.reviewed} onClick={()=>save(true)}>Release to student preview ↗</button>
+    </div></>}
+   {released&&<p className="final-muted">Released assignments are locked so submitted work and deadlines stay consistent.</p>}
+  </section>
+
+  <section className="t-panel"><h3>Submissions <span>{submissions.length}</span></h3>
+   {submissions.length?submissions.map(s=><details className="final-question" key={s.id}>
+    <summary>{s.user} · {s.onTime?'On time':'Late'} · {s.grading?'AI checked':'Awaiting AI check'}</summary>
+    <p>{new Date(s.submittedAt).toLocaleString()} · {s.points} preview points</p>
+    {s.answers.map((answer,i)=><div key={i}><h4>Question {i+1}</h4><p className="final-written">{answer}</p>{s.grading&&<p>{s.grading.results[i].score}/10 · {s.grading.results[i].feedback}</p>}</div>)}
+   </details>):<p>No submissions yet. Students unlock this after all four preview lecture quizzes.</p>}
+  </section>
+  <p className="final-muted">Drafts are saved on the server under your teacher account. Release still mirrors to the local student preview on this device.</p>
+ </div>
 }

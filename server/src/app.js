@@ -20,9 +20,9 @@ import {storeFile,sendAsset,cleanupUploads} from './files.js'
 export function createApp({db,bucket},options={}){
  const app=express();app.disable('x-powered-by')
  const origins=(process.env.CLIENT_ORIGINS||'http://127.0.0.1:5173,http://localhost:5173').split(',')
- app.use(helmet({crossOriginResourcePolicy:{policy:'same-site'}}));app.use((req,res,next)=>{if(req.get('Origin')&&!origins.includes(req.get('Origin')))return res.status(403).json({error:'Origin not allowed.'});res.set('Cache-Control','no-store');next()});app.use(cors({origin:origins,credentials:true}));app.use(cookieParser());app.use(express.json({limit:'1mb'}));
+ app.use(helmet({crossOriginResourcePolicy:{policy:'same-site'}}));app.use((req,res,next)=>{if(req.get('Origin')&&!origins.includes(req.get('Origin')))return res.status(403).json({error:'Origin not allowed.'});res.set('Cache-Control','no-store');next()});app.use(cors({origin:origins,credentials:true}));app.use(cookieParser());app.use(express.json({limit:'4mb'}));
  const temp=resolve(options.uploadDir||fileURLToPath(new URL('../.uploads',import.meta.url)));mkdirSync(temp,{recursive:true});const upload=multer({dest:temp,limits:{fileSize:100*1024*1024,files:2,fields:10,fieldSize:1024*1024}})
- const auth=authentication(db),users=db.collection('users'),lectures=db.collection('lectures'),courses=db.collection('courses'),applications=db.collection('applications'),enrollments=db.collection('enrollments')
+ const auth=authentication(db),users=db.collection('users'),lectures=db.collection('lectures'),courses=db.collection('courses'),applications=db.collection('applications'),enrollments=db.collection('enrollments'),assignmentDrafts=db.collection('assignmentDrafts')
  app.get('/api/health',async(req,res)=>{await db.command({ping:1});res.json({status:'ok',service:'Community Learn Node API',database:'MongoDB',files:'GridFS',ai:'Flask gateway configured'})})
  const authLimit=options.disableRateLimit?(req,res,next)=>next():rateLimit({windowMs:15*60*1000,limit:30,standardHeaders:'draft-8',legacyHeaders:false,message:{error:'Too many sign-in attempts. Try again in 15 minutes.'}})
  app.use('/api/auth',authLimit)
@@ -82,6 +82,17 @@ export function createApp({db,bucket},options={}){
   if(typeof result.notes!=='string'||result.notes.length>60000)fail(502,'AI returned invalid notes. Please retry.')
   quizValid(result.questions,result.status!=='partial');res.json(result)
  })
+
+ // Assignment drafts are server-owned so a generated draft survives refresh
+ // and is visible in the teacher's recent list, not just React state.
+ function assignmentView(a,full=true){const {ownerId,...rest}=a;const view={...rest,id:a._id};if(!full){view.questionCount=(a.questions||[]).length;delete view.questions}return view}
+ function assignmentQuestions(value,requiredCount){if(!Array.isArray(value)||value.length>100)fail(400,'Use at most 100 questions.');if(requiredCount&&value.length!==requiredCount)fail(400,'Question count does not match the assignment.');return value.map(q=>{if(!q||typeof q!=='object')fail(400,'Each question needs prompt, solution and rubric text.');return {prompt:text(q.prompt||'','Question prompt',10000,false),solution:text(q.solution||'','Written solution',10000,false),rubric:text(q.rubric||'','Grading rubric',10000,false)}})}
+ function assignmentFields(body,base={}){const count=body.count??base.count??20;if(!Number.isInteger(count)||count<20||count>100)fail(400,'Choose 20–100 questions.');const points=body.points??base.points??100;if(!Number.isFinite(Number(points))||Number(points)<0||Number(points)>1000)fail(400,'Reward points must be 0–1000.');const difficulty=body.difficulty||base.difficulty||'mixed',questionType=body.questionType||base.questionType||'mixed';if(!['easy','medium','hard','mixed'].includes(difficulty))fail(400,'Choose a valid difficulty.');if(!['mixed','conceptual','application','numerical','practical'].includes(questionType))fail(400,'Choose a valid question type.');const status=body.status||base.status||'Draft';if(!['Draft','Released'].includes(status))fail(400,'Choose Draft or Released.');return {courseId:text(body.courseId||base.courseId||'web','Course',80,false),title:text(body.title||base.title||'Course final assignment','Assignment title',120),count,points:Number(points),deadline:text(body.deadline??base.deadline??'','Deadline',40,false),brief:text(body.brief??body.teacherPrompt??base.brief??'','Teacher prompt',12000,false),lectureId:text(body.lectureId??base.lectureId??'','Lecture video',80,false),lectureTitle:text(body.lectureTitle??base.lectureTitle??'','Lecture title',160,false),difficulty,questionType,status,source:text(body.source||base.source||'Teacher','Source',60,false),reviewed:body.reviewed===true}}
+ async function ownedAssignment(req){const a=await assignmentDrafts.findOne({_id:req.params.id});if(!a)fail(404,'Assignment draft not found.');if(a.ownerId!==req.user._id&&req.user.role!=='admin')fail(403,'This assignment belongs to another teacher.');return a}
+ app.get('/api/teacher/assignments',auth,teacher,async(req,res)=>res.json({assignments:(await assignmentDrafts.find(req.user.role==='admin'?{}:{ownerId:req.user._id}).sort({updatedAt:-1}).limit(50).toArray()).map(a=>assignmentView(a,false))}))
+ app.post('/api/teacher/assignments',auth,teacher,async(req,res)=>{const fields=assignmentFields(req.body),now=new Date();const doc={_id:randomUUID(),ownerId:req.user._id,...fields,questions:assignmentQuestions(req.body.questions||[]),createdAt:now,updatedAt:now};await assignmentDrafts.insertOne(doc);res.status(201).json({assignment:assignmentView(doc)})})
+ app.get('/api/teacher/assignments/:id',auth,teacher,async(req,res)=>res.json({assignment:assignmentView(await ownedAssignment(req))}))
+ app.put('/api/teacher/assignments/:id',auth,teacher,async(req,res)=>{const existing=await ownedAssignment(req);if(existing.status==='Released'&&req.body.status!=='Released')fail(409,'Released assignments cannot be changed. Create a new draft.');const fields=assignmentFields(req.body,existing),questions=assignmentQuestions(req.body.questions??existing.questions);if(fields.status==='Released'){if(questions.length!==fields.count||questions.some(q=>!q.prompt.trim()||!q.solution.trim()||!q.rubric.trim()))fail(400,'Complete every question, solution and rubric before releasing.');if(!fields.deadline||Date.parse(fields.deadline)<=Date.now())fail(400,'Choose a future deadline before releasing.')}const doc={...existing,...fields,questions,updatedAt:new Date()};await assignmentDrafts.updateOne({_id:existing._id},{$set:doc});res.json({assignment:assignmentView(doc)})})
  app.post('/api/teacher/assignments/generate',auth,teacher,aiLimit,async(req,res)=>{
   const count=req.body.count
   if(!Number.isInteger(count)||count<20||count>100)fail(400,'Choose 20–100 questions.')
@@ -100,7 +111,9 @@ export function createApp({db,bucket},options={}){
   const title=text(req.body.title||(source.title+' assignment'),'Assignment title',120)
   const result=await callAI('/internal/assignments/generate',{title,teacherPrompt,count,difficulty,questionType,lecture:{title:source.title,course:source.course,transcript:transcript.slice(0,24000),notes:notes.slice(0,8000)}})
   if(!Array.isArray(result.questions)||result.questions.length!==count||result.questions.some(q=>!q||['prompt','solution','rubric'].some(k=>typeof q[k]!=='string'||!q[k].trim())))fail(502,'AI returned an incomplete assignment draft. Please retry with fewer questions.')
-  res.json({...result,lectureId,lectureTitle:source.title})
+  const now=new Date(),doc={_id:randomUUID(),ownerId:req.user._id,...assignmentFields({...req.body,title,lectureId,lectureTitle:source.title,brief:teacherPrompt,difficulty,questionType,status:'Draft',source:'AI draft'}),questions:assignmentQuestions(result.questions,count),generatedAt:now,createdAt:now,updatedAt:now}
+  await assignmentDrafts.insertOne(doc)
+  res.json({...result,lectureId,lectureTitle:source.title,assignment:assignmentView(doc)})
  })
  app.post('/api/teacher/transcribe',auth,teacher,aiLimit,cleanupUploads,upload.single('video'),async(req,res)=>{
   if(!req.file)fail(400,'Choose a lecture video.')
