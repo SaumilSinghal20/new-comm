@@ -3,6 +3,7 @@ import {contentApi,warmAi} from './contentApi'
 import {COURSES,validateAssignment} from './finalModel'
 import {useFinalState,callAssignmentAI} from './finalState'
 import {saveMedia,getMedia,download} from './teacherStorage'
+import {buildAssignmentPdf,downloadBlob,shareAssignmentPdf} from './assignmentPdf'
 import './final.css'
 
 const blankQuestion=()=>({prompt:'',solution:'',rubric:''})
@@ -20,6 +21,7 @@ export default function TeacherAssignments(){
  // One clear status area: generating (with elapsed) / success / failed.
  const [status,setStatus]=useState({kind:'idle',text:''})
  const [elapsed,setElapsed]=useState(0)
+ const [pdfBusy,setPdfBusy]=useState('')
  const draftRef=useRef(null)
  const startedRef=useRef(0)
 
@@ -132,6 +134,32 @@ export default function TeacherAssignments(){
   try{const blob=await getMedia(draft.paper.id);if(!blob)throw new Error('This file is unavailable on this device.');download(draft.paper.name,blob,blob.type)}catch(e){fail(e.message)}
  }
 
+ const courseName=id=>(COURSES.find(([cid])=>cid===id)||[])[1]||''
+ async function pdfFor(assignment,variant){
+  const key=variant+(assignment.id||'draft');setPdfBusy(key)
+  try{
+   const {blob,filename,pages,questionCount}=await buildAssignmentPdf(assignment,variant,courseName(assignment.courseId))
+   downloadBlob(blob,filename)
+   setStatus({kind:'success',text:`${variant==='teacher'?'Teacher':'Student'} PDF downloaded: ${filename} — ${questionCount} questions, ${pages} page${pages>1?'s':''}.${variant==='student'?' Questions only, no solutions.':' Includes solutions and rubrics — do not share with students.'}`})
+  }catch(e){fail('PDF failed: '+e.message)}finally{setPdfBusy('')}
+ }
+ async function sharePdf(assignment){
+  setPdfBusy('share'+(assignment.id||'draft'))
+  try{
+   const r=await shareAssignmentPdf(assignment,courseName(assignment.courseId))
+   setStatus({kind:'success',text:r.shared?`Shared ${r.filename} (student PDF, questions only).`:`Sharing files is not supported in this browser, so ${r.filename} was downloaded${r.copied?' and a share message was copied — paste it in WhatsApp/email and attach the PDF.':'. Attach it in WhatsApp/email to share.'}`})
+  }catch(e){if(e.name!=='AbortError')fail('Share failed: '+e.message)}finally{setPdfBusy('')}
+ }
+ async function recentPdf(id,variant){
+  setPdfBusy(variant+id)
+  try{
+   const d=await contentApi('/teacher/assignments/'+id)
+   const assignment={...newDraft(),...d.assignment}
+   if(variant==='share'){setPdfBusy('');await sharePdf(assignment);return}
+   setPdfBusy('');await pdfFor(assignment,variant)
+  }catch(e){fail(e.message);setPdfBusy('')}
+ }
+
  const submissions=state.submissions.filter(s=>s.assignmentId===draft.id)
  const batches=Math.ceil(draft.count/10)
 
@@ -154,7 +182,11 @@ export default function TeacherAssignments(){
    <div className="assignment-recent">
     {(recent||[]).map(a=><div className={'assignment-recent-row'+(a.id===draft.id?' active':'')} key={a.id}>
      <div><strong>{a.title}</strong><small>{a.questionCount} questions{a.lectureTitle?' · from “'+a.lectureTitle+'”':''} · {a.status} · {a.source} · saved {fmtDate(a.updatedAt)}</small></div>
-     <button type="button" className="t-button secondary" disabled={busy||a.id===draft.id} onClick={()=>openRecent(a.id)}>{a.id===draft.id?'Open below':'View / Edit'}</button>
+     <span className="assignment-pdf-actions">
+      <button type="button" className="t-button secondary" disabled={busy||a.id===draft.id} onClick={()=>openRecent(a.id)}>{a.id===draft.id?'Open below':'View / Edit'}</button>
+      <button type="button" className="t-button secondary" disabled={!!pdfBusy} onClick={()=>recentPdf(a.id,'student')}>Student PDF ↓</button>
+      <button type="button" className="t-button secondary" disabled={!!pdfBusy} onClick={()=>recentPdf(a.id,'share')}>Share PDF</button>
+     </span>
     </div>)}
    </div>
    <div className="final-toolbar"><span className="final-muted">Saved on the server under your teacher account — not just this browser.</span>
@@ -171,6 +203,12 @@ export default function TeacherAssignments(){
     <span>Status: <strong>{draft.status}</strong></span>
     <span>{draft.id?'Saved on server':'Not saved yet — press Save draft'}</span>
     {!released&&<button type="button" className="t-button secondary" disabled={busy} onClick={()=>save(false)}>Save edits</button>}
+    <span className="assignment-pdf-actions">
+     <button type="button" className="t-button secondary" disabled={!!pdfBusy} onClick={()=>pdfFor(draft,'student')}>{pdfBusy.startsWith('student')?'Making PDF…':'Student PDF ↓'}</button>
+     <button type="button" className="t-button secondary" disabled={!!pdfBusy} onClick={()=>pdfFor(draft,'teacher')}>{pdfBusy.startsWith('teacher')?'Making PDF…':'Teacher PDF ↓'}</button>
+     <button type="button" className="t-button" disabled={!!pdfBusy} onClick={()=>sharePdf(draft)}>{pdfBusy.startsWith('share')?'Preparing…':'Share PDF'}</button>
+    </span>
+    <small className="final-muted">Student PDF = questions only, with answer space. Teacher PDF = solutions + rubrics.</small>
    </div>}
 
    <fieldset disabled={released||busy} className="final-fields">

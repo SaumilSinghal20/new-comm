@@ -417,3 +417,4 @@ html[data-mode=dark] .assignment-status,html[data-mode=dark] .assignment-recent-
 html[data-mode=dark] .assignment-status.success,html[data-mode=dark] .assignment-summary,html[data-mode=dark] .assignment-recent-row.active{background:#22352F;color:#A9CFC2;border-color:#2E4A40}
 html[data-mode=dark] .assignment-status.error{background:#3A2426;color:#E0B4B4;border-color:#5A3438}
 @media(max-width:640px){.assignment-recent-row{align-items:flex-start;flex-direction:column}.assignment-summary{top:8px}}
+.assignment-pdf-actions{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}
