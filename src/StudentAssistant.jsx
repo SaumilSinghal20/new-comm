@@ -17,6 +17,7 @@ function statusLabel(m){
  if(m.status==='retrieval-only')return 'LECTURE EXCERPTS · FALLBACK'
  if(m.status==='not-covered')return 'NOT COVERED BY THIS LECTURE'
  if(m.status==='needs-clarification')return 'CLEARER DETAILS NEEDED'
+ if(m.status==='person-photo')return 'PERSON PHOTO · NOT IDENTIFIED'
  return 'STUDY BUDDY'
 }
 function LectureChat({lecture,general=false}){
@@ -55,7 +56,7 @@ function LectureChat({lecture,general=false}){
     const answer=repeated?'Still not covered in this lecture or the rest of this course — the answer has not changed. Use “Answer generally” for a general explanation, “Ask teacher” to send it to your teacher, or try a related question below.':data.answer
     return [...m.slice(-38),
      {role:'you',text:question||(photoFile?'Explain my uploaded photo.':'')},
-     {role:'buddy',text:answer,question,sources:data.sources,status:data.status,scope:data.scope,
+     {role:'buddy',text:answer,question:question||data.interpretation?.question||'',sources:data.sources,status:data.status,scope:data.scope,
       actions:data.actions,suggestions:data.suggestions,sourceLecture:data.source_lecture,
       interpretation:data.interpretation,imageWarning:data.image_warning}]
    })
@@ -96,10 +97,10 @@ function LectureChat({lecture,general=false}){
     {m.imageWarning&&<p className="image-caution">{m.imageWarning}</p>}
     {m.interpretation&&<details className="answer-sources" open={m.status==='needs-clarification'}><summary>What I read from your photo</summary><p><b>Question:</b> {m.interpretation.question}</p><p><b>Visible details:</b> {m.interpretation.observations}</p>{m.interpretation.uncertainties?.length>0&&<ul>{m.interpretation.uncertainties.map((u,j)=><li key={j}>{u}</li>)}</ul>}<small>This is an AI interpretation of your photo, not lecture evidence.</small></details>}
     {m.sources?.length>0&&<details className="answer-sources"><summary>View lecture evidence · {m.sources.length} passages</summary>{m.sources.map(s=><blockquote key={s.id}><b>Source {s.id} · {s.label}</b><p>{s.text}</p></blockquote>)}</details>}
-    {!general&&m.status==='not-covered'&&m.question&&<div className="chat-next-steps">
+    {!general&&(m.status==='not-covered'||m.status==='person-photo')&&(m.question||m.interpretation?.question)&&<div className="chat-next-steps">
      <div className="chat-actions">
-      <button type="button" className="primary-button" disabled={!!actionBusy||busy} onClick={()=>answerGenerally(i,m.question)}>{actionBusy==='general-'+i?'Answering…':'Answer generally'}</button>
-      <button type="button" className="outline-button" disabled={!!actionBusy||busy||m.doubtSent} onClick={()=>askTeacher(i,m.question)}>{m.doubtSent?'Sent to your teacher':actionBusy==='teacher-'+i?'Sending…':'Ask teacher'}</button>
+      <button type="button" className="primary-button" disabled={!!actionBusy||busy} onClick={()=>answerGenerally(i,m.question||m.interpretation?.question)}>{actionBusy==='general-'+i?'Answering…':'Answer generally'}</button>
+      {m.status!=='person-photo'&&<button type="button" className="outline-button" disabled={!!actionBusy||busy||m.doubtSent} onClick={()=>askTeacher(i,m.question||m.interpretation?.question)}>{m.doubtSent?'Sent to your teacher':actionBusy==='teacher-'+i?'Sending…':'Ask teacher'}</button>}
      </div>
      <small>“Answer generally” is not from this lecture or your course. “Ask teacher” sends this exact question to your teacher’s doubt inbox.</small>
      {m.suggestions?.length>0&&<><p className="chat-suggestions-label">Related questions this lecture can answer:</p>
@@ -114,7 +115,7 @@ function LectureChat({lecture,general=false}){
     <input id={'lecture-question-'+(lecture?.id||'general')} value={text} maxLength={2000} disabled={busy} onChange={e=>setText(e.target.value)} placeholder={general?'e.g. What are tokens in AI?':'Ask about this lecture’s content'}/>
     <button className="primary-button" disabled={busy||!canSend}>{busy?'Thinking…':'Ask ↗'}</button>
    </div>
-   <small>{questionText.length>2000?'Shorten your combined question to 2,000 characters.':busy&&general?'Preparing an explanation… Temporary rate limits may require a short automatic wait.':busy?'Reading the question and finding lecture evidence. Photo explanations require a configured vision service. Keep this page open.':general?'General knowledge, not lecture evidence. Ask follow-up questions and check important facts.':'Answers come from this lecture first, then other lectures in the course. If neither covers it, you can choose a general answer or ask your teacher.'}</small>
+   <small>{questionText.length>2000?'Shorten your combined question to 2,000 characters.':busy&&general?'Preparing an explanation… Temporary rate limits may require a short automatic wait.':busy?'Reading your question/photo and finding lecture evidence. Keep this page open.':general?'General knowledge, not lecture evidence. Ask follow-up questions and check important facts.':'Answers come from this lecture first, then other lectures in the course. If neither covers it, you can choose a general answer or ask your teacher.'}</small>
    {error&&<p role="alert">{error}</p>}
   </form>
  </>

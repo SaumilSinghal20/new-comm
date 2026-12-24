@@ -23,7 +23,9 @@ class CloudLatencyTests(unittest.TestCase):
    with self.subTest(url=url),patch.dict(os.environ,{'GENERATION_TIMEOUT_SECONDS':'300'}),patch('ai_service.pipeline.urlopen',return_value=io.BytesIO(b'{"ok":true}')) as call:
     self.assertEqual(post_json(url,{},timeout=7),{'ok':True})
     self.assertEqual(call.call_args.kwargs,{'timeout':7})
- def test_unavailable_hosted_vision_fails_before_decoding(self):
-  with patch.dict(os.environ,{'RENDER':'true'}),patch('ai_service.vision_questions.decode_photo') as decode:
-   with self.assertRaisesRegex(Unavailable,'Type the question'):answer_photo(None,{})
-   decode.assert_not_called()
+ def test_unconfigured_hosted_vision_is_honest_fallback(self):
+  from PIL import Image
+  env={k:v for k,v in os.environ.items() if k not in ('GEMINI_API_KEY','GOOGLE_API_KEY')}
+  env['RENDER']='true'
+  with patch.dict(os.environ,env,clear=True),patch('ai_service.vision_questions.decode_photo',return_value=Image.new('RGB',(10,10))):
+   with self.assertRaisesRegex(Unavailable,'missing Gemini API key'):answer_photo(None,{})

@@ -257,7 +257,7 @@ app.post('/api/auth/resend-verification',emailLimit,async(req,res)=>{const email
   if(typeof result.answer!=='string'||!result.answer.trim()||result.answer.length>6000)fail(502,'AI returned an invalid answer. Please retry.')
   res.json({answer:result.answer,status:'general',scope:'general',sources:[],provider:result.provider,disclaimer:result.disclaimer||'General answer — not from this lecture or your course. Check important facts with your teacher.'})
  })
- const photoUpload=multer({dest:temp,limits:{fileSize:5*1024*1024,files:1,fields:4,fieldSize:100000}})
+ const photoUpload=multer({dest:temp,limits:{fileSize:5*1024*1024,files:1,fields:6,fieldSize:600000}})
  for(const operation of ['chat','photo-chat','image-question']){
   app.post('/api/student/lectures/:id/'+operation,auth,aiLimit,async(req,res,next)=>{await accessible(req);next()},cleanupUploads,...(operation==='chat'?[]:[photoUpload.single('image')]),async(req,res)=>{
    const lecture=await accessible(req)
@@ -270,8 +270,9 @@ app.post('/api/auth/resend-verification',emailLimit,async(req,res)=>{const email
    // a question this lecture does not cover can be answered from them,
    // cited by lecture name, instead of a dead-end refusal.
    let courseLectures=[]
-   if(operation==='chat'){const record=await lectures.findOne({_id:req.params.id,published:{$ne:null}});if(record)courseLectures=await learning.courseLectures(req.user,record)}
+   if(operation!=='image-question'){const record=await lectures.findOne({_id:req.params.id,published:{$ne:null}});if(record)courseLectures=await learning.courseLectures(req.user,record)}
    const body=operation==='chat'?{question,lecture:context,course_lectures:courseLectures,...(history?{history}:{})}:await imageForm(req.file,question,context)
+   if(operation==='photo-chat')body.append('course_lectures',JSON.stringify(courseLectures))
    if(operation!=='chat'&&history)body.append('history',JSON.stringify(history))
    const result=await callAI('/internal/lecture/'+operation,body)
    const current=await accessible(req)
