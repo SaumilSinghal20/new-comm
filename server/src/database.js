@@ -33,6 +33,9 @@ export async function connectDatabase(uri=process.env.MONGODB_URI||'mongodb://12
   ['discussionComments',{authorId:1,createdAt:-1}],
   ['courseFeedback',{teacherId:1,createdAt:-1}],
   ['courseFeedback',{courseId:1,createdAt:-1}],
+  ['payments',{razorpayOrderId:1}],
+  ['payments',{teacherId:1,createdAt:-1}],
+  ['payments',{userId:1,courseId:1,createdAt:-1}],
  ]
  await Promise.all(indexes.map(([collection,keys,options])=>db.collection(collection).createIndex(keys,options)))
  return {client,db,bucket:new GridFSBucket(db,{bucketName:'assets'})}

@@ -119,10 +119,15 @@ flowchart LR
   server-side on every route; free-preview lectures unlock through a 70% quiz
   gate; quiz answer keys never reach the browser; grading and reward points are
   computed server-side with a unique-entry ledger.
-- **Honest earnings:** payments are **not connected**. The teacher Earnings page
-  says so plainly — no sales, fees, balances, or payouts are recorded, estimated,
-  or illustrated. Until a payment provider exists, full-course access is
-  granted by the administrator and free courses stay free.
+- **Payments (Razorpay):** teachers set a course price; students buy full
+  access through Razorpay Checkout. The server creates the order, verifies
+  the checkout signature, and also handles signed webhooks (capture, failure,
+  refunds — a full refund removes the access it bought). Sales land in a
+  `payments` collection and the teacher Earnings page shows real gross /
+  refunded / net. Keys (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`,
+  `RAZORPAY_WEBHOOK_SECRET`) live only in the server env — `rzp_test_` keys
+  run test mode, `rzp_live_` keys go live. Without keys the UI honestly
+  shows "Payments not connected" and admin-granted access still works.
 - **Latency engineering:** diagnosed slow AI responses to two sleeping free-tier
   services paying cold starts in series, triple full-video uploads, and a 25 MB
   provider cap vs a 99 MB UI limit. Fixes: audio extraction, background AI

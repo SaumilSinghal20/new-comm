@@ -84,6 +84,12 @@ existing students/teachers are never locked out. Unverified new accounts can
 still sign in; the client shows a verify/resend notice.
 
 On the Render Node service set:
+- RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET: from Razorpay Dashboard → Settings
+  → API Keys (server only). `rzp_test_` = test mode, `rzp_live_` = real money.
+- RAZORPAY_WEBHOOK_SECRET: secret set when creating the webhook in Razorpay
+  Dashboard → Settings → Webhooks, URL `https://<node-service>/api/payments/webhook`,
+  events: payment.captured, payment.failed, order.paid, refund.created,
+  refund.processed.
 - RESEND_API_KEY: API key from resend.com (server only, never in Vercel/Git)
 - EMAIL_FROM: sender, e.g. `CommunityLearn <onboarding@resend.dev>` for
   testing; use an address on a domain verified in Resend for real users
