@@ -29,7 +29,7 @@ export function createApp({db,bucket},options={}){
  // (Multipart requests skip express.json and multer fills req.body later.)
  app.use((req,res,next)=>{if(req.body===undefined||req.body===null){req.body={};return next()}if(typeof req.body!=='object'||Array.isArray(req.body))return res.status(400).json({error:'Request body must be a JSON object.'});next()});
  const temp=resolve(options.uploadDir||fileURLToPath(new URL('../.uploads',import.meta.url)));mkdirSync(temp,{recursive:true});const upload=multer({dest:temp,limits:{fileSize:100*1024*1024,files:2,fields:10,fieldSize:1024*1024}})
- const auth=authentication(db),users=db.collection('users'),lectures=db.collection('lectures'),courses=db.collection('courses'),applications=db.collection('applications'),enrollments=db.collection('enrollments'),assignmentDrafts=db.collection('assignmentDrafts')
+ const auth=authentication(db),users=db.collection('users'),lectures=db.collection('lectures'),courses=db.collection('courses'),applications=db.collection('applications'),enrollments=db.collection('enrollments'),assignmentDrafts=db.collection('assignmentDrafts'),assignmentSubmissions=db.collection('assignmentSubmissions')
  app.get('/api/health',async(req,res)=>{await db.command({ping:1});res.json({status:'ok',service:'Community Learn Node API',database:'MongoDB',files:'GridFS',ai:'Flask gateway configured'})})
  const authLimit=options.disableRateLimit?(req,res,next)=>next():rateLimit({windowMs:15*60*1000,limit:30,standardHeaders:'draft-8',legacyHeaders:false,message:{error:'Too many sign-in attempts. Try again in 15 minutes.'}})
  // Only credential-guessing endpoints are limited; /me and /logout must stay
@@ -108,8 +108,7 @@ app.post('/api/auth/resend-verification',emailLimit,async(req,res)=>{const email
  app.get('/api/teacher/lectures/:id/notes-file',auth,teacher,async(req,res)=>sendAsset(req,res,db,bucket,(await owned(req)).draft.notesFile?.id,true))
  app.get('/api/student/lectures',auth,async(req,res)=>res.json({lectures:await learning.catalog(req.user)}))
  app.get('/api/student/lectures/:id/video',auth,async(req,res)=>sendAsset(req,res,db,bucket,(await accessible(req)).video?.id))
- app.get('/api/student/lectures/:id/notes-file',auth,async(req,res)=>sendAsset(req,res,db,bucket,(await accessible(req)).notesFile?.id,true))
- app.get('/api/student/lectures/:id/notes',auth,async(req,res)=>{const d=await accessible(req);res.type('text/markdown').attachment('lecture-notes.md').send(d.notes)})
+ app.get('/api/student/lectures/:id/notes-file',auth,async(req,res)=>{const d=await accessible(req);if(d.notesFile&&d.notesFile.type!=='application/pdf')fail(415,'Notes are available as PDF only. Use the Download notes PDF button.');return sendAsset(req,res,db,bucket,d.notesFile?.id,true)})
  // Quiz attempts are capped per user+lecture+revision. A per-key promise
  // chain serialises count+insert+grade in this process so parallel submits
  // cannot race past the cap (single-instance deployment).
@@ -196,7 +195,7 @@ app.post('/api/auth/resend-verification',emailLimit,async(req,res)=>{const email
    if(source?.title)fields.lectureTitle=source.title.slice(0,160)
   }
  }
- app.get('/api/teacher/assignments',auth,teacher,async(req,res)=>res.json({assignments:(await assignmentDrafts.find(req.user.role==='admin'?{}:{ownerId:req.user._id}).sort({updatedAt:-1}).limit(50).toArray()).map(a=>assignmentView(a,false))}))
+ app.get('/api/teacher/assignments',auth,teacher,async(req,res)=>{const list=await assignmentDrafts.find(req.user.role==='admin'?{}:{ownerId:req.user._id}).sort({updatedAt:-1}).limit(50).toArray();const counts=await assignmentSubmissions.aggregate([{$match:{assignmentId:{$in:list.map(a=>a._id)}}},{$group:{_id:'$assignmentId',count:{$sum:1}}}]).toArray();const byId=Object.fromEntries(counts.map(c=>[c._id,c.count]));res.json({assignments:list.map(a=>({...assignmentView(a,false),submissionCount:byId[a._id]||0}))})})
  app.post('/api/teacher/assignments',auth,teacher,async(req,res)=>{
   const fields=assignmentFields(req.body),questions=assignmentQuestions(req.body.questions||[])
   await validateAssignmentLinks(req,fields);validateRelease(req.body,fields,questions)
@@ -204,12 +203,38 @@ app.post('/api/auth/resend-verification',emailLimit,async(req,res)=>{const email
   await assignmentDrafts.insertOne(doc);res.status(201).json({assignment:assignmentView(doc)})
  })
  app.get('/api/teacher/assignments/:id',auth,teacher,async(req,res)=>res.json({assignment:assignmentView(await ownedAssignment(req))}))
+ // Student assignments: released only, solutions/rubrics never leave server.
+ async function studentAssignmentView(a,userId,full=false){
+  const [course,owner,mine]=await Promise.all([courses.findOne({_id:a.courseId}),users.findOne({_id:a.ownerId}),assignmentSubmissions.findOne({assignmentId:a._id,studentId:userId})])
+  const view={id:a._id,title:a.title,courseId:a.courseId,courseTitle:course?.title||'',lectureId:a.lectureId,lectureTitle:a.lectureTitle,teacherName:owner?.full_name||'',deadline:a.deadline,points:a.points,questionCount:(a.questions||[]).length,mySubmission:mine?{answers:mine.answers,submittedAt:mine.submittedAt}:null}
+  if(full)view.questions=(a.questions||[]).map(q=>({prompt:q.prompt}))
+  return view
+ }
+ async function releasedAssignment(req){const a=await assignmentDrafts.findOne({_id:req.params.id});if(!a||a.status!=='Released')fail(404,'Assignment not found.');return a}
+ app.get('/api/student/assignments',auth,async(req,res)=>{const list=await assignmentDrafts.find({status:'Released'}).sort({updatedAt:-1}).limit(100).toArray();res.json({assignments:await Promise.all(list.map(a=>studentAssignmentView(a,req.user._id)))})})
+ app.get('/api/student/assignments/:id',auth,async(req,res)=>res.json({assignment:await studentAssignmentView(await releasedAssignment(req),req.user._id,true)}))
+ app.post('/api/student/assignments/:id/submit',auth,async(req,res)=>{
+  const a=await releasedAssignment(req)
+  if(!Array.isArray(req.body.answers)||req.body.answers.length!==(a.questions||[]).length)fail(400,'Answer each question (blank answers are allowed, but send one entry per question).')
+  const answers=req.body.answers.map((v,i)=>text(typeof v==='string'?v:'','Answer '+(i+1),10000,false))
+  if(!answers.some(v=>v.trim()))fail(400,'Write at least one answer before submitting.')
+  const now=new Date()
+  await assignmentSubmissions.updateOne({assignmentId:a._id,studentId:req.user._id},{$set:{assignmentId:a._id,studentId:req.user._id,answers,submittedAt:now}, $setOnInsert:{_id:randomUUID(),createdAt:now}},{upsert:true})
+  res.json({submission:{answers,submittedAt:now}})
+ })
+ app.get('/api/teacher/assignments/:id/submissions',auth,teacher,async(req,res)=>{
+  const a=await ownedAssignment(req)
+  const subs=await assignmentSubmissions.find({assignmentId:a._id}).sort({submittedAt:-1}).limit(200).toArray()
+  const students=await users.find({_id:{$in:subs.map(x=>x.studentId)}}).toArray()
+  const byId=Object.fromEntries(students.map(u=>[u._id,u]))
+  res.json({submissions:subs.map(x=>({id:x._id,studentName:byId[x.studentId]?.full_name||'Student',studentEmail:byId[x.studentId]?.email||'',answers:x.answers,submittedAt:x.submittedAt})),questions:(a.questions||[]).map(q=>({prompt:q.prompt}))})
+ })
  app.delete('/api/teacher/assignments/:id',auth,teacher,async(req,res)=>{
   const existing=await ownedAssignment(req)
   // Owner (or admin) may delete own assignment, draft or released; the UI
   // confirms first. Released content stays immutable via PUT, deletion is
   // the explicit way to retire it.
-  const result=await assignmentDrafts.deleteOne({_id:existing._id})
+  const result=await assignmentDrafts.deleteOne({_id:existing._id});await assignmentSubmissions.deleteMany({assignmentId:existing._id})
   if(!result.deletedCount)fail(404,'Assignment draft not found.')
   res.json({deleted:true,id:existing._id})
  })

@@ -26,6 +26,7 @@ export default function TeacherAssignments(){
  const [deleting,setDeleting]=useState('')
  const [pendingDelete,setPendingDelete]=useState(null)
  const [deleteError,setDeleteError]=useState('')
+ const [subsFor,setSubsFor]=useState(null) // {id,title,submissions,questions} | 'loading'
  const cancelDeleteRef=useRef(null)
  const deleteTriggerRef=useRef(null)
  const draftRef=useRef(null)
@@ -133,6 +134,7 @@ export default function TeacherAssignments(){
   }catch(e){fail(e.message)}finally{setBusy(false)}
  }
 
+ async function viewSubmissions(a){setSubsFor('loading');try{const d=await contentApi('/teacher/assignments/'+a.id+'/submissions');setSubsFor({id:a.id,title:a.title,...d})}catch(e){setSubsFor(null);fail(e.message)}}
  function askDelete(a,event){deleteTriggerRef.current=event?.currentTarget||null;setDeleteError('');setPendingDelete(a)}
  function closeDelete(){if(deleting)return;setPendingDelete(null);setDeleteError('');requestAnimationFrame(()=>deleteTriggerRef.current?.focus())}
  async function confirmDelete(){
@@ -214,10 +216,20 @@ export default function TeacherAssignments(){
       <button type="button" className="t-button secondary" disabled={busy||a.id===draft.id} onClick={()=>openRecent(a.id)}>{a.id===draft.id?'Open below':'View / Edit'}</button>
       <button type="button" className="t-button secondary" disabled={!!pdfBusy} onClick={()=>recentPdf(a.id,'student')}>Student PDF ↓</button>
       <button type="button" className="t-button secondary" disabled={!!pdfBusy} onClick={()=>recentPdf(a.id,'share')}>Share PDF</button>
+      <button type="button" className="t-button secondary" disabled={busy} onClick={()=>viewSubmissions(a)}>Submissions ({a.submissionCount||0})</button>
       <button type="button" className="t-button secondary danger" disabled={busy} onClick={e=>askDelete(a,e)}>{deleting===a.id?'Deleting…':'Delete'}</button>
      </span>
     </div>)}
    </div>
+   {subsFor==='loading'&&<p className="final-muted">Loading submissions…</p>}
+   {subsFor&&subsFor!=='loading'&&<div className="assignment-submissions">
+    <div className="t-section-heading"><h4>Submissions — {subsFor.title} ({subsFor.submissions.length})</h4><button type="button" className="t-button secondary" onClick={()=>setSubsFor(null)}>Close</button></div>
+    {!subsFor.submissions.length&&<p className="final-muted">No student has submitted yet. Released assignments appear in the student Assignments section.</p>}
+    {subsFor.submissions.map(sub=><details key={sub.id} className="assignment-submission">
+     <summary><strong>{sub.studentName}</strong> · {sub.studentEmail} · {fmtDate(sub.submittedAt)} · {sub.answers.filter(t=>t.trim()).length}/{subsFor.questions.length} answered</summary>
+     {subsFor.questions.map((q,i)=><div key={i}><p><strong>Q{i+1}. {q.prompt}</strong></p><p>{sub.answers[i]?.trim()||<em className="final-muted">No answer</em>}</p></div>)}
+    </details>)}
+   </div>}
    <div className="final-toolbar"><span className="final-muted">Saved on the server under your teacher account — not just this browser.</span>
     <button className="t-button secondary" disabled={busy} onClick={()=>{setDraft(newDraft());setStatus({kind:'idle',text:''})}}>＋ New assignment</button></div>
   </section>
