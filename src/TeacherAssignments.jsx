@@ -24,9 +24,14 @@ export default function TeacherAssignments(){
  const [pdfBusy,setPdfBusy]=useState('')
  const [pickerCourse,setPickerCourse]=useState('')
  const [deleting,setDeleting]=useState('')
+ const [pendingDelete,setPendingDelete]=useState(null)
+ const [deleteError,setDeleteError]=useState('')
+ const cancelDeleteRef=useRef(null)
+ const deleteTriggerRef=useRef(null)
  const draftRef=useRef(null)
  const startedRef=useRef(0)
 
+ useEffect(()=>{if(pendingDelete)cancelDeleteRef.current?.focus()},[pendingDelete])
  const scrollToDraft=()=>requestAnimationFrame(()=>draftRef.current?.scrollIntoView({behavior:'smooth',block:'start'}))
 
  async function loadRecent(openLatest=false){
@@ -128,19 +133,20 @@ export default function TeacherAssignments(){
   }catch(e){fail(e.message)}finally{setBusy(false)}
  }
 
- async function deleteAssignment(a){
-  const warn=a.status==='Released'
-   ?`Delete released assignment “${a.title}”? Students will no longer see it. This cannot be undone.`
-   :`Delete assignment “${a.title}”? This cannot be undone.`
-  if(!window.confirm(warn))return
-  setDeleting(a.id);setBusy(true)
+ function askDelete(a,event){deleteTriggerRef.current=event?.currentTarget||null;setDeleteError('');setPendingDelete(a)}
+ function closeDelete(){if(deleting)return;setPendingDelete(null);setDeleteError('');requestAnimationFrame(()=>deleteTriggerRef.current?.focus())}
+ async function confirmDelete(){
+  const a=pendingDelete;if(!a||deleting)return
+  setDeleting(a.id);setBusy(true);setDeleteError('')
   try{
    await contentApi('/teacher/assignments/'+a.id,{method:'DELETE'})
    update(st=>({...st,assignments:st.assignments.filter(x=>x.id!==a.id)}))
    if(draft.id===a.id)setDraft(newDraft())
+   setRecent(list=>(list||[]).filter(x=>x.id!==a.id))
+   setPendingDelete(null)
    await loadRecent(false)
-   setStatus({kind:'success',text:`Deleted “${a.title}”.`})
-  }catch(e){fail('Delete failed: '+e.message)}finally{setDeleting('');setBusy(false)}
+   setStatus({kind:'success',text:`Deleted “${a.title}” permanently.`})
+  }catch(e){setDeleteError('Delete failed: '+e.message);fail('Delete failed: '+e.message)}finally{setDeleting('');setBusy(false)}
  }
 
  async function upload(e){
@@ -208,7 +214,7 @@ export default function TeacherAssignments(){
       <button type="button" className="t-button secondary" disabled={busy||a.id===draft.id} onClick={()=>openRecent(a.id)}>{a.id===draft.id?'Open below':'View / Edit'}</button>
       <button type="button" className="t-button secondary" disabled={!!pdfBusy} onClick={()=>recentPdf(a.id,'student')}>Student PDF ↓</button>
       <button type="button" className="t-button secondary" disabled={!!pdfBusy} onClick={()=>recentPdf(a.id,'share')}>Share PDF</button>
-      <button type="button" className="t-button secondary danger" disabled={busy} onClick={()=>deleteAssignment(a)}>{deleting===a.id?'Deleting…':'Delete'}</button>
+      <button type="button" className="t-button secondary danger" disabled={busy} onClick={e=>askDelete(a,e)}>{deleting===a.id?'Deleting…':'Delete'}</button>
      </span>
     </div>)}
    </div>
@@ -304,6 +310,18 @@ export default function TeacherAssignments(){
     {s.answers.map((answer,i)=><div key={i}><h4>Question {i+1}</h4><p className="final-written">{answer}</p>{s.grading&&<p>{s.grading.results[i].score}/10 · {s.grading.results[i].feedback}</p>}</div>)}
    </details>):<p>No submissions yet. Students unlock this after all four preview lecture quizzes.</p>}
   </section>
+  {pendingDelete&&<div className="delete-modal-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)closeDelete()}}>
+   <div className="delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-assignment-title" aria-describedby="delete-assignment-desc"
+    onKeyDown={e=>{if(e.key==='Escape')closeDelete();if(e.key==='Tab'){const f=[...e.currentTarget.querySelectorAll('button:not(:disabled)')];if(!f.length)return;const first=f[0],last=f[f.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}}}>
+    <h3 id="delete-assignment-title">Delete assignment?</h3>
+    <p id="delete-assignment-desc">“{pendingDelete.title}” will be deleted permanently. This cannot be undone.{pendingDelete.status==='Released'&&<strong> This assignment is released — students will no longer see it.</strong>}</p>
+    {deleteError&&<p className="delete-modal-error" role="alert">{deleteError}</p>}
+    <div className="delete-modal-actions">
+     <button type="button" ref={cancelDeleteRef} className="t-button secondary" disabled={!!deleting} onClick={closeDelete}>Cancel</button>
+     <button type="button" className="t-button danger-solid" disabled={!!deleting} onClick={confirmDelete}>{deleting?'Deleting…':'Delete permanently'}</button>
+    </div>
+   </div>
+  </div>}
   <p className="final-muted">Drafts are saved on the server under your teacher account. Release still mirrors to the local student preview on this device.</p>
  </div>
 }
