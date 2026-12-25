@@ -18,5 +18,5 @@ import './next.css'
 
 import './theme.css'
 
-import './premium-dark.css'
 import './authentic.css'
+import './dark.css'
