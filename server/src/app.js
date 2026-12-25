@@ -91,7 +91,7 @@ app.post('/api/auth/resend-verification',emailLimit,async(req,res)=>{const email
   if(!await users.findOne({_id:userId})||!await courses.findOne({_id:courseId}))fail(404,'Student or course not found.')
   await enrollments.updateOne({userId,courseId},{$set:{userId,courseId,grantedBy:req.user._id,createdAt:new Date()}},{upsert:true});res.json({status:'enrolled'})
  })
- const learning=learningService(db);learning.routes(app,auth);doubtRoutes(app,db,auth,teacher,learning);communityRoutes(app,db,auth,teacher,learning,{disableRateLimit:options.disableRateLimit});paymentRoutes(app,db,auth,teacher,options)
+ const learning=learningService(db);learning.routes(app,auth);doubtRoutes(app,db,auth,teacher,learning);communityRoutes(app,db,auth,teacher,learning,{disableRateLimit:options.disableRateLimit});paymentRoutes(app,db,auth,teacher,admin,options)
  async function owned(req){const lecture=await lectures.findOne({_id:req.params.id});if(!lecture)fail(404,'Lecture not found.');if(lecture.ownerId!==req.user._id&&req.user.role!=='admin')fail(403,'This lecture belongs to another teacher.');return lecture}
  async function accessible(req){const record=await lectures.findOne({_id:req.params.id,published:{$ne:null}});if(!record?.published)fail(404,'Lecture is not published.');await learning.access(req.user,record);return record.published}
  function draftView(l){return {...l.draft,id:l._id,published:!!l.published}}

@@ -34,7 +34,32 @@ export function pricePaiseFrom(body,current=0){
  return current||0
 }
 
-export function paymentRoutes(app,db,auth,teacher,options={}){
+export const PLATFORM_FEE_RATE=0.02
+export function platformSplit(amountPaise){
+ const platformFeePaise=Math.round((amountPaise||0)*PLATFORM_FEE_RATE)
+ return {platformFeePaise,teacherNetPaise:(amountPaise||0)-platformFeePaise}
+}
+// Old payments predate the split fields; compute the same 2% on read
+// instead of mutating stored records.
+export function paymentSplit(p){
+ if(Number.isInteger(p.platformFeePaise)&&Number.isInteger(p.teacherNetPaise))return{platformFeePaise:p.platformFeePaise,teacherNetPaise:p.teacherNetPaise}
+ return platformSplit(p.amountPaise||0)
+}
+function paymentTotals(list){
+ const settled=list.filter(p=>p.status==='paid'||p.status==='refunded')
+ const grossPaise=settled.reduce((s,p)=>s+p.amountPaise,0)
+ const refundedPaise=list.filter(p=>p.status==='refunded').reduce((s,p)=>s+(p.refundAmountPaise||p.amountPaise),0)
+ // Fee/net only on money actually kept: a refund reverses its share.
+ let platformFeePaise=0,teacherNetPaise=0
+ for(const p of settled){
+  const kept=p.status==='refunded'?Math.max(0,p.amountPaise-(p.refundAmountPaise||p.amountPaise)):p.amountPaise
+  const split=platformSplit(kept);platformFeePaise+=split.platformFeePaise;teacherNetPaise+=split.teacherNetPaise
+ }
+ return {grossPaise,refundedPaise,platformFeePaise,teacherNetPaise,netPaise:teacherNetPaise,sales:settled.length,
+  counts:{total:list.length,paid:list.filter(p=>p.status==='paid').length,refunded:list.filter(p=>p.status==='refunded').length,created:list.filter(p=>p.status==='created').length,failed:list.filter(p=>p.status==='failed').length}}
+}
+
+export function paymentRoutes(app,db,auth,teacher,admin,options={}){
  const courses=db.collection('courses'),payments=db.collection('payments'),enrollments=db.collection('enrollments'),users=db.collection('users')
  const config=()=>options.razorpay||razorpayConfig()
  const fetchImpl=options.fetchImpl||fetch
@@ -60,7 +85,7 @@ export function paymentRoutes(app,db,auth,teacher,options={}){
    if(!response.ok||!order?.id)fail(502,'Razorpay could not create the order. Please retry.')
   }catch(e){if(e.status)throw e;fail(502,'Could not reach Razorpay. Please retry.')}
   const now=new Date()
-  const payment={_id:randomUUID(),userId:req.user._id,courseId:course._id,teacherId:course.ownerId,amountPaise:amount,currency:'INR',status:'created',refundStatus:null,razorpayOrderId:order.id,razorpayPaymentId:null,mode:c.mode,createdAt:now,updatedAt:now}
+  const payment={_id:randomUUID(),userId:req.user._id,courseId:course._id,teacherId:course.ownerId,amountPaise:amount,...platformSplit(amount),currency:'INR',status:'created',refundStatus:null,razorpayOrderId:order.id,razorpayPaymentId:null,mode:c.mode,createdAt:now,updatedAt:now}
   await payments.insertOne(payment)
   res.json({keyId:c.keyId,orderId:order.id,amount,currency:'INR',courseTitle:course.title,prefill:{name:req.user.full_name||'',email:req.user.email}})
  })
@@ -103,16 +128,41 @@ export function paymentRoutes(app,db,auth,teacher,options={}){
  app.get('/api/teacher/earnings',auth,teacher,async(req,res)=>{
   const c=config()
   const query=req.user.role==='admin'?{}:{teacherId:req.user._id}
-  const list=await payments.find(query).sort({createdAt:-1}).limit(200).toArray()
-  const paid=list.filter(p=>p.status==='paid'||p.status==='refunded')
-  const gross=paid.reduce((s,p)=>s+p.amountPaise,0)
-  const refunded=list.filter(p=>p.status==='refunded').reduce((s,p)=>s+(p.refundAmountPaise||p.amountPaise),0)
+  const list=await payments.find(query).sort({createdAt:-1}).limit(500).toArray()
   const [courseRows,studentRows]=await Promise.all([
    courses.find({_id:{$in:[...new Set(list.map(p=>p.courseId))]}}).toArray(),
    users.find({_id:{$in:[...new Set(list.map(p=>p.userId))]}}).toArray()])
   const courseTitle=Object.fromEntries(courseRows.map(x=>[x._id,x.title])),studentName=Object.fromEntries(studentRows.map(x=>[x._id,x.full_name]))
-  res.json({enabled:c.enabled,mode:c.enabled?c.mode:null,
-   totals:{grossPaise:gross,refundedPaise:refunded,netPaise:gross-refunded,sales:paid.length},
-   payments:list.map(p=>({id:p._id,courseTitle:courseTitle[p.courseId]||'Course',studentName:studentName[p.userId]||'Student',amountPaise:p.amountPaise,status:p.status,refundStatus:p.refundStatus,mode:p.mode,createdAt:p.createdAt,paidAt:p.paidAt||null}))})
+  res.json({enabled:c.enabled,mode:c.enabled?c.mode:null,platformFeeRate:PLATFORM_FEE_RATE,
+   totals:paymentTotals(list),
+   payments:list.map(p=>({id:p._id,courseTitle:courseTitle[p.courseId]||'Course',studentName:studentName[p.userId]||'Student',amountPaise:p.amountPaise,...paymentSplit(p),status:p.status,refundStatus:p.refundStatus,refundAmountPaise:p.refundAmountPaise||0,mode:p.mode,createdAt:p.createdAt,paidAt:p.paidAt||null}))})
+ })
+ // Admin ledger: every payment on the platform with the 2% platform cut.
+ // This is accounting only — Razorpay still settles to the admin account;
+ // actual split payouts need Razorpay Route linked teacher accounts.
+ app.get('/api/admin/payments',auth,admin,async(req,res)=>{
+  const c=config()
+  const list=await payments.find({}).sort({createdAt:-1}).limit(1000).toArray()
+  const [courseRows,userRows]=await Promise.all([
+   courses.find({_id:{$in:[...new Set(list.map(p=>p.courseId))]}}).toArray(),
+   users.find({_id:{$in:[...new Set([...list.map(p=>p.userId),...list.map(p=>p.teacherId)])]}}).toArray()])
+  const courseTitle=Object.fromEntries(courseRows.map(x=>[x._id,x.title]))
+  const userById=Object.fromEntries(userRows.map(x=>[x._id,x]))
+  const rows=list.map(p=>({id:p._id,
+   studentName:userById[p.userId]?.full_name||'Student',studentEmail:userById[p.userId]?.email||'',
+   teacherName:userById[p.teacherId]?.full_name||'Teacher',teacherEmail:userById[p.teacherId]?.email||'',teacherId:p.teacherId,
+   courseTitle:courseTitle[p.courseId]||'Course',amountPaise:p.amountPaise,...paymentSplit(p),
+   status:p.status,refundStatus:p.refundStatus,refundAmountPaise:p.refundAmountPaise||0,mode:p.mode,
+   razorpayOrderId:p.razorpayOrderId,razorpayPaymentId:p.razorpayPaymentId||null,
+   createdAt:p.createdAt,paidAt:p.paidAt||null}))
+  const byTeacherMap=new Map()
+  for(const p of list){
+   if(!byTeacherMap.has(p.teacherId))byTeacherMap.set(p.teacherId,{teacherId:p.teacherId,teacherName:userById[p.teacherId]?.full_name||'Teacher',teacherEmail:userById[p.teacherId]?.email||'',payments:[]})
+   byTeacherMap.get(p.teacherId).payments.push(p)
+  }
+  const byTeacher=[...byTeacherMap.values()].map(t=>{const{payments:tp,...rest}=t;return{...rest,totals:paymentTotals(tp)}})
+   .sort((a,b)=>b.totals.grossPaise-a.totals.grossPaise)
+  res.json({enabled:c.enabled,mode:c.enabled?c.mode:null,platformFeeRate:PLATFORM_FEE_RATE,
+   totals:paymentTotals(list),byTeacher,payments:rows})
  })
 }

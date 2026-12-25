@@ -2,7 +2,7 @@ import {test,before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHmac} from 'node:crypto'
 import {createApp} from '../src/app.js'
-import {validSignature,pricePaiseFrom,razorpayConfig} from '../src/payments.js'
+import {validSignature,pricePaiseFrom,razorpayConfig,platformSplit,paymentSplit} from '../src/payments.js'
 
 // In-memory Mongo stand-in (same approach as emailAuth.test.js) plus a
 // fake Razorpay orders API, so the full buy -> verify -> enrol -> refund
@@ -78,14 +78,42 @@ test('buy course: order, bad signature rejected, good signature enrols, earnings
  const again=await request('/student/courses/'+course._id+'/order',{token:student.token,body:{}})
  assert.equal(again.status,409)
  const earnings=await request('/teacher/earnings',{method:'GET',token:teacher.token})
- assert.equal(earnings.data.totals.netPaise,49900);assert.equal(earnings.data.totals.sales,1)
+ assert.equal(earnings.data.totals.grossPaise,49900);assert.equal(earnings.data.totals.platformFeePaise,998);assert.equal(earnings.data.totals.teacherNetPaise,48902);assert.equal(earnings.data.totals.netPaise,48902);assert.equal(earnings.data.totals.sales,1);assert.equal(earnings.data.payments[0].platformFeePaise,998)
  const payload=JSON.stringify({event:'refund.processed',payload:{refund:{entity:{payment_id:'pay_1',amount:49900}}}})
  const whSig=createHmac('sha256',WEBHOOK).update(payload).digest('hex')
  const wh=await request('/payments/webhook',{body:payload,headers:{'x-razorpay-signature':whSig}})
  assert.equal(wh.status,200)
  assert.equal(await db.collection('enrollments').findOne({userId:student.id,courseId:course._id}),null)
  const after2=await request('/teacher/earnings',{method:'GET',token:teacher.token})
- assert.equal(after2.data.totals.netPaise,0);assert.equal(after2.data.payments[0].status,'refunded')
+ assert.equal(after2.data.totals.netPaise,0);assert.equal(after2.data.totals.platformFeePaise,0);assert.equal(after2.data.totals.refundedPaise,49900);assert.equal(after2.data.payments[0].status,'refunded')
  const badWh=await request('/payments/webhook',{body:payload,headers:{'x-razorpay-signature':'nope'}})
  assert.equal(badWh.status,400)
+})
+
+test('platform split: 2% rounding and old-payment fallback',()=>{
+ assert.deepEqual(platformSplit(10000),{platformFeePaise:200,teacherNetPaise:9800})
+ assert.deepEqual(platformSplit(49900),{platformFeePaise:998,teacherNetPaise:48902})
+ assert.deepEqual(platformSplit(101),{platformFeePaise:2,teacherNetPaise:99})
+ assert.deepEqual(paymentSplit({amountPaise:10000}),{platformFeePaise:200,teacherNetPaise:9800})
+ assert.deepEqual(paymentSplit({amountPaise:10000,platformFeePaise:200,teacherNetPaise:9800}),{platformFeePaise:200,teacherNetPaise:9800})
+})
+
+test('admin payments: admin sees all with totals/by-teacher, others blocked',async()=>{
+ const admin=await account('admin@pay.test')
+ await db.collection('users').updateOne({_id:admin.id},{$set:{role:'admin'}})
+ // an old-style paid payment with no split fields, another teacher
+ await db.collection('payments').insertOne({_id:'old1',userId:student.id,courseId:'c-old',teacherId:teacher.id,amountPaise:10000,status:'paid',mode:'live',razorpayOrderId:'order_old',razorpayPaymentId:'pay_old',createdAt:new Date(),paidAt:new Date()})
+ const r=await request('/admin/payments',{method:'GET',token:admin.token})
+ assert.equal(r.status,200)
+ const old=r.data.payments.find(p=>p.id==='old1')
+ assert.equal(old.platformFeePaise,200);assert.equal(old.teacherNetPaise,9800)
+ assert.equal(old.studentEmail,'student@pay.test');assert.equal(old.teacherEmail,'teacher@pay.test')
+ assert.equal(r.data.totals.grossPaise,59900) // 499 refunded + 100 paid
+ assert.equal(r.data.totals.platformFeePaise,200) // refund reverses its fee
+ assert.equal(r.data.totals.teacherNetPaise,9800)
+ assert.equal(r.data.totals.refundedPaise,49900)
+ assert.equal(r.data.byTeacher.length,1);assert.equal(r.data.byTeacher[0].totals.teacherNetPaise,9800)
+ assert.equal((await request('/admin/payments',{method:'GET',token:teacher.token})).status,403)
+ assert.equal((await request('/admin/payments',{method:'GET',token:student.token})).status,403)
+ assert.equal((await request('/admin/payments',{method:'GET'})).status,401)
 })

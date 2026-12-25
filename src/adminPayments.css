@@ -1,0 +1,9 @@
+.admin-pay-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin:18px 0}
+.admin-pay-cards .t-panel{padding:18px}
+.admin-pay-cards b{display:block;font-size:24px;margin:8px 0 4px;color:var(--ink)}
+.admin-pay-cards small{color:var(--muted)}
+.admin-pay-scroll{overflow-x:auto}
+.admin-pay-table{width:100%;border-collapse:collapse;font-size:13px;color:var(--ink)}
+.admin-pay-table th,.admin-pay-table td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap}
+.admin-pay-table th{color:var(--muted);font-weight:600}
+.admin-pay-table td small{display:block;color:var(--muted);margin-top:3px}
