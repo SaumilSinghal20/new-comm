@@ -420,6 +420,8 @@ html[data-mode=dark] .assignment-status.error{background:#3A2426;color:#E0B4B4;b
 .assignment-pdf-actions{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}
 
 /* ---- error boundary / 404 / sample preview / mobile sidebar bottom ---- */
+.route-loading{min-height:100vh;display:flex;align-items:center;justify-content:center;
+  padding:32px 20px;background:var(--paper,#FAFAF8);color:var(--muted,#5C646D);font-size:14px}
 .error-boundary,.not-found{min-height:100vh;display:flex;align-items:center;justify-content:center;
   padding:32px 20px;background:var(--paper,#FAFAF8);color:var(--ink,#1A1D21)}
 .error-boundary-card,.not-found-card{max-width:480px;width:100%;background:var(--surface,#FFFFFF);
