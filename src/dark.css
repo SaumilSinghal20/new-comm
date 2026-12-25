@@ -3,34 +3,34 @@
    Palette (WCAG AA on --d-bg): ink 15.1:1, muted 8.5:1, accent-text 9.8:1,
    white on primary button 5.0:1. */
 html[data-mode=dark]{
-  --d-bg:#171512; --d-surface:#1F1C18; --d-raised:#27231E; --d-inset:#141210;
-  --d-line:#37322B; --d-line-soft:#2B2721;
-  --d-ink:#EDE9E1; --d-muted:#B8B0A2; --d-faint:#9A9284;
+  --d-bg:#161411; --d-surface:#211E1A; --d-raised:#2B2620; --d-inset:#1B1815;
+  --d-line:#443D33; --d-line-soft:#332E27;
+  --d-ink:#EDE9E1; --d-muted:#C0B8AA; --d-faint:#A79E8F;
   --d-accent:#2F7D63; --d-accent-hover:#37906F; --d-accent-text:#93C9B2;
   --d-accent-soft:#21332B; --d-accent-line:#35584A;
   --d-warn-bg:#2E2818; --d-warn-line:#574D2C; --d-warn-text:#DCC98F;
   --d-error-bg:#33211F; --d-error-line:#5C3833; --d-error-text:#E3B3AB;
-  --paper:#171512!important; --surface:#1F1C18!important; --ink:#EDE9E1!important;
-  --muted:#B8B0A2!important; --line:#37322B!important; --night:#EDE9E1!important;
+  --paper:#161411!important; --surface:#211E1A!important; --ink:#EDE9E1!important;
+  --muted:#C0B8AA!important; --line:#443D33!important; --night:#EDE9E1!important;
   --accent:#2F7D63!important; --accent-dark:#93C9B2!important; --accent-soft:#21332B!important;
   --green:#93C9B2!important; --acid:#93C9B2!important;
   background:var(--d-bg); color-scheme:dark;
 }
 html[data-mode=dark] body{background:var(--d-bg)!important;color:var(--d-ink)}
 html[data-mode=dark] ::selection{background:#35584A;color:#EDE9E1}
-html[data-mode=dark] *{scrollbar-color:#4A443A transparent}
+html[data-mode=dark] *{scrollbar-color:#554D40 transparent}
 html[data-mode=dark] :is(a,button,input,select,textarea):focus-visible{
   outline:2px solid var(--d-accent-text)!important;outline-offset:2px}
 
 /* scoped shells: reset every legacy variable set in one place */
 html[data-mode=dark] :is(.frontpage,.entry-auth,.guided-onboarding,.onboard-tech,
   .app-shell,.tech-workspace,.teacher-shell,.teacher-entry,.workspace){
-  --paper:#171512!important;--surface:#1F1C18!important;--ink:#EDE9E1!important;
-  --muted:#B8B0A2!important;--line:#37322B!important;--night:#EDE9E1!important;
+  --paper:#161411!important;--surface:#211E1A!important;--ink:#EDE9E1!important;
+  --muted:#C0B8AA!important;--line:#443D33!important;--night:#EDE9E1!important;
   --green:#93C9B2!important;--acid:#93C9B2!important;
-  --t-bg:#171512!important;--t-panel:#1F1C18!important;--t-soft:#27231E!important;
-  --t-input:#141210!important;--t-border:#37322B!important;--t-text:#EDE9E1!important;
-  --t-muted:#B8B0A2!important;--t-accent:#93C9B2!important;--t-shadow:transparent!important;
+  --t-bg:#161411!important;--t-panel:#211E1A!important;--t-soft:#2B2620!important;
+  --t-input:#1B1815!important;--t-border:#443D33!important;--t-text:#EDE9E1!important;
+  --t-muted:#C0B8AA!important;--t-accent:#93C9B2!important;--t-shadow:transparent!important;
   background:var(--d-bg)!important;color:var(--d-ink)!important}
 
 /* type */
@@ -51,7 +51,7 @@ html[data-mode=dark] :is(.front-nav,.topbar,.teacher-topbar,.front-footer){
   background:var(--d-surface)!important;border-color:var(--d-line-soft)!important;
   color:var(--d-ink)!important;backdrop-filter:none!important}
 html[data-mode=dark] :is(.sidebar,.teacher-sidebar){
-  background:#1B1915!important;border-color:var(--d-line-soft)!important;color:var(--d-ink)!important}
+  background:#1D1A16!important;border-color:var(--d-line-soft)!important;color:var(--d-ink)!important}
 html[data-mode=dark] :is(.front-nav nav a,.nav-signin){color:var(--d-muted)!important}
 html[data-mode=dark] :is(.front-nav nav a,.nav-signin):hover{color:var(--d-ink)!important}
 html[data-mode=dark] :is(.entry-logo,.brand){color:var(--d-ink)!important}
@@ -70,7 +70,7 @@ html[data-mode=dark] :is(.sidebar nav button.active,.teacher-sidebar nav button.
 html[data-mode=dark] .global-theme-toggle{
   background:var(--d-surface)!important;color:var(--d-muted)!important;
   border:1px solid var(--d-line)!important;border-radius:6px!important}
-html[data-mode=dark] .global-theme-toggle:hover{color:var(--d-ink)!important;border-color:#4A443A!important}
+html[data-mode=dark] .global-theme-toggle:hover{color:var(--d-ink)!important;border-color:#554D40!important}
 html[data-mode=dark] :is(.avatar,.tiny-avatar,.t-mini-avatar,.teacher-profile-avatar,
   .discussion-avatar,.teacher-account>span:first-child){
   background:var(--d-accent-soft)!important;color:var(--d-accent-text)!important;
@@ -95,7 +95,7 @@ html[data-mode=dark] :is(.welcome-banner,.teacher-hero,.final-hero,.reward-hero,
 html[data-mode=dark] :is(.front-hero,.experience-section,.paths-section,.front-final,
   .entry-auth-form,.error-boundary,.not-found,.route-loading){
   background:var(--d-bg)!important;color:var(--d-ink)!important;border-color:var(--d-line-soft)!important}
-html[data-mode=dark] .auth-brand-side{background:#1B1915!important;color:var(--d-ink)!important;
+html[data-mode=dark] .auth-brand-side{background:#1D1A16!important;color:var(--d-ink)!important;
   border-color:var(--d-line-soft)!important}
 html[data-mode=dark] :is(.teacher-stats>div,.earnings-summary>div,.stats-strip>div){
   background:transparent!important;border-color:var(--d-line-soft)!important;color:var(--d-ink)!important}
@@ -107,13 +107,13 @@ html[data-mode=dark] .course-card{background:var(--d-surface)!important;
 html[data-mode=dark] .course-card:hover{background:var(--d-raised)!important}
 html[data-mode=dark] .course-card:hover h3{color:var(--d-accent-text)!important}
 html[data-mode=dark] :is(.teacher-course-card,.library-row,.experience-grid article):hover{
-  border-color:#4A443A!important}
+  border-color:#554D40!important}
 html[data-mode=dark] .modal-backdrop{background:rgba(10,9,7,.66)!important;backdrop-filter:none!important}
 html[data-mode=dark] .toast{background:var(--d-raised)!important;color:var(--d-ink)!important;
   border:1px solid var(--d-line)!important;border-radius:6px!important}
 html[data-mode=dark] .add-draft{background:transparent!important;
-  border:1px dashed #4A443A!important;color:var(--d-muted)!important}
-html[data-mode=dark] .sample-preview{background:#1B1915!important;border-color:#4A443A!important}
+  border:1px dashed #554D40!important;color:var(--d-muted)!important}
+html[data-mode=dark] .sample-preview{background:#1D1A16!important;border-color:#554D40!important}
 
 /* buttons: deep green primary, quiet secondary, no lift/glow */
 html[data-mode=dark] :is(.entry-button,.primary-button,.dark-button,.t-button,
@@ -136,7 +136,7 @@ html[data-mode=dark] :is(.outline-button,.text-button,.t-button.secondary,
   border:1px solid var(--d-line)!important;border-radius:6px!important;transform:none!important}
 html[data-mode=dark] :is(.outline-button,.subject-tabs button,.suggestions button,
   .lesson-list button,.quiz-option,.career-route button):hover:not(:disabled){
-  background:var(--d-raised)!important;border-color:#4A443A!important}
+  background:var(--d-raised)!important;border-color:#554D40!important}
 html[data-mode=dark] :is(.subject-tabs button.chosen,.background-options>button.selected,
   .onboard-interests button.selected,.account-type-options a.selected,
   .track-preview-tabs button.active,.photo-mode-tabs button.active,
@@ -153,14 +153,14 @@ html[data-mode=dark] :is(input:not([type=checkbox]):not([type=radio]):not([type=
   select,textarea,.search-box,.chat-input,.otp-box){
   background:var(--d-inset)!important;color:var(--d-ink)!important;
   border:1px solid var(--d-line)!important;border-radius:6px!important}
-html[data-mode=dark] :is(input,textarea)::placeholder{color:#8B8474!important;opacity:1}
+html[data-mode=dark] :is(input,textarea)::placeholder{color:#9A9284!important;opacity:1}
 html[data-mode=dark] :is(input,select,textarea):focus{
   border-color:var(--d-accent)!important;outline:2px solid var(--d-accent-line)!important;
   outline-offset:1px}
 html[data-mode=dark] :is(input[type=checkbox],input[type=radio]){accent-color:var(--d-accent)}
 html[data-mode=dark] .search-box input,html[data-mode=dark] .chat-input input{
   background:transparent!important;border:none!important;outline:none!important}
-html[data-mode=dark] .radio-indicator{border:1px solid #4A443A!important;
+html[data-mode=dark] .radio-indicator{border:1px solid #554D40!important;
   background:var(--d-inset)!important;color:#fff!important}
 html[data-mode=dark] .background-options>button.selected .radio-indicator{
   background:var(--d-accent)!important;border-color:var(--d-accent)!important}
@@ -199,7 +199,7 @@ html[data-mode=dark] .onboarding-steps li.current{color:var(--d-ink)!important}
 /* landing career explorer: was a white selector strip */
 html[data-mode=dark] .career-window-top{background:var(--d-raised)!important;
   border-bottom:1px solid var(--d-line-soft)!important;color:var(--d-faint)!important}
-html[data-mode=dark] .career-window-top i{background:#4A443A!important}
+html[data-mode=dark] .career-window-top i{background:#554D40!important}
 html[data-mode=dark] .career-selectors{background:var(--d-inset)!important;
   border:1px solid var(--d-line)!important;border-radius:6px!important}
 html[data-mode=dark] .career-selectors button{background:transparent!important;
@@ -285,3 +285,87 @@ html[data-mode=dark] :is(.path-summary h3,.academic-label b,.guided-card-top b){
 html[data-mode=dark] .guided-card-top i{color:var(--d-faint)!important}
 html[data-mode=dark] :is(.guided-card-top,.guided-actions,.academic-label){
   border-color:var(--d-line-soft)!important}
+
+/* --- improvement pass: uncovered surfaces, danger, code, empty states --- */
+html[data-mode=dark] ::-webkit-scrollbar{width:10px;height:10px}
+html[data-mode=dark] ::-webkit-scrollbar-thumb{background:#443D33;border-radius:5px;
+  border:2px solid var(--d-bg)}
+html[data-mode=dark] ::-webkit-scrollbar-track{background:transparent}
+html[data-mode=dark] :is(.delete-modal,.published-dialog){
+  background:var(--d-surface)!important;color:var(--d-ink)!important;
+  border:1px solid var(--d-line)!important;border-radius:8px!important}
+html[data-mode=dark] .delete-modal-overlay{background:rgba(10,9,7,.66)!important}
+html[data-mode=dark] .delete-modal p{color:var(--d-muted)!important}
+html[data-mode=dark] .delete-modal-error{color:var(--d-error-text)!important}
+html[data-mode=dark] :is(.t-button.danger,.danger){
+  background:transparent!important;color:#E3A49B!important;
+  border:1px solid #6B403A!important}
+html[data-mode=dark] :is(.t-button.danger,.danger):hover:not(:disabled){
+  background:var(--d-error-bg)!important;border-color:#7D4A43!important}
+html[data-mode=dark] :is(.t-button.danger-solid,.danger-solid){
+  background:#A63A30!important;color:#fff!important;border:1px solid #A63A30!important}
+html[data-mode=dark] :is(.t-button.danger-solid,.danger-solid):hover:not(:disabled){
+  background:#BC4438!important;border-color:#BC4438!important}
+html[data-mode=dark] :is(.teacher-profile-card,.publish-panel,.connected-library,
+  .connected-editor,.assignment-submission,.assignment-submissions,.final-metrics>div,
+  .overview-grid>div,.teacher-overview-grid>div,.content-grid>div,.draft-grid>div,
+  .editor-grid>div,.assistant-output,.discussion-empty,.discussion-context,
+  .profile-row,.resource-checklist,.sample-preview,.auth-terminal,.tech-banner-terminal,
+  .quiz-result,.published-result,.published-question,.saved-question,.answer-sources,
+  .resource-review,.profile-question-preview){
+  background:var(--d-surface)!important;border:1px solid var(--d-line)!important;
+  border-radius:8px!important;color:var(--d-ink)!important}
+html[data-mode=dark] :is(.discussion-empty,.empty,.final-muted,.comment-byline,
+  .quiz-meta,.date-label,.help-copy,.bottom-note,.onboarding-note,.interest-tags,
+  .discussion-local,.assignment-questions-heading){
+  color:var(--d-muted)!important}
+html[data-mode=dark] :is(code,pre,.track-code,.auth-terminal,.tech-banner-terminal){
+  background:var(--d-inset)!important;color:#CDE3D8!important;
+  border:1px solid var(--d-line-soft)!important;border-radius:6px!important}
+html[data-mode=dark] :is(.subject-marquee){background:var(--d-accent-soft)!important;
+  color:var(--d-accent-text)!important;border-color:var(--d-accent-line)!important}
+html[data-mode=dark] :is(.course-art-bottom,.teacher-course-cover,.book-front,.book-back,
+  .lecture-art,.chat-art,.reward-art,.hero-art,.banner-art){
+  background:var(--d-raised)!important;color:var(--d-muted)!important;
+  border-color:var(--d-line)!important}
+html[data-mode=dark] :is(.mint,.peach,.lilac,.violet,.pink,.yellow){
+  background:var(--d-accent-soft)!important;color:var(--d-accent-text)!important}
+html[data-mode=dark] :is(.t-text-button,.sample-resource-button,.chat-actions button,
+  .lecture-actions button,.assignment-pdf-actions button,.filter-row button,
+  .final-toolbar button,.header-actions button,.t-actions button){
+  background:var(--d-surface)!important;color:var(--d-ink)!important;
+  border:1px solid var(--d-line)!important;border-radius:6px!important}
+html[data-mode=dark] :is(.t-text-button,.chat-actions button,.lecture-actions button,
+  .filter-row button,.final-toolbar button):hover:not(:disabled){
+  background:var(--d-raised)!important;border-color:#554D40!important}
+html[data-mode=dark] :is(.published-search input,.assistant-input,.chat-input){
+  background:var(--d-inset)!important;color:var(--d-ink)!important}
+html[data-mode=dark] :is(img,.auth-photo,.hero-photo,.feature-photo,.continue-photo,
+  .teacher-apply-photo,.teacher-photo){filter:brightness(.9) saturate(.94)}
+html[data-mode=dark] :is(.notification,.teacher-toast,.toast){
+  background:var(--d-raised)!important;color:var(--d-ink)!important;
+  border:1px solid var(--d-line)!important;border-radius:6px!important}
+html[data-mode=dark] :is(button,input,select,textarea,a):active{transform:none!important}
+html[data-mode=dark] :is(.panel,.t-panel,.published-card,.course-card,.guided-card,
+  .career-explorer,.modal,.delete-modal){box-shadow:none!important}
+/* beat legacy blue-grey dark blocks in authentic/theme css regardless of bundle order */
+html[data-mode=dark] body :is(.front-nav,.topbar,.teacher-topbar,.front-footer,
+  .global-theme-toggle,.sidebar,.teacher-sidebar){
+  background:#1D1A16!important;color:var(--d-ink)!important;
+  border-color:var(--d-line-soft)!important;box-shadow:none!important}
+html[data-mode=dark] body :is(.panel,.t-panel,.guided-card,.career-explorer,
+  .track-preview,.experience-grid article,.weekly-panel,.stats-strip,.challenge-card,
+  .ai-card,.buddy-promo,.modal,.welcome-banner,.teacher-hero,.course-grid,.course-card,
+  .outline-button,.subject-tabs button,.search-box,.chat-input,.lesson-list button,
+  .quiz-option,.published-card,.final-card,.teacher-course-card){
+  background:var(--d-surface)!important;color:var(--d-ink)!important;
+  border-color:var(--d-line)!important;box-shadow:none!important}
+html[data-mode=dark] body :is(input:not([type=checkbox]):not([type=radio]),select,textarea){
+  background:var(--d-inset)!important;color:var(--d-ink)!important;
+  border-color:var(--d-line)!important}
+html[data-mode=dark] body :is(.entry-button,.primary-button,.t-button,.final-button){
+  background:var(--d-accent)!important;color:#fff!important;border-color:var(--d-accent)!important}
+html[data-mode=dark] body :is(.t-button.danger,.danger){
+  background:transparent!important;color:#E3A49B!important;border-color:#6B403A!important}
+html[data-mode=dark] body :is(.t-button.danger-solid,.danger-solid){
+  background:#A63A30!important;color:#fff!important;border-color:#A63A30!important}
