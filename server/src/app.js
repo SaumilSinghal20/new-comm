@@ -18,6 +18,7 @@ import {fileURLToPath} from 'node:url'
 import {authentication,teacher,admin,fail,text,passwordHash,verifyPassword,DUMMY_PASSWORD_HASH,startSession,safeUser} from './security.js'
 import {storeFile,sendAsset,cleanupUploads} from './files.js'
 import {paymentRoutes,pricePaiseFrom} from './payments.js'
+import {deleteCourseCascade} from './courseDelete.js'
 import {isEmailVerified,consumeToken,sendVerificationEmail,sendPasswordResetEmail,verifyOtp} from './emailAuth.js'
 
 export function createApp({db,bucket},options={}){
@@ -71,6 +72,16 @@ app.post('/api/auth/resend-verification',emailLimit,async(req,res)=>{const email
  app.get('/api/teacher/courses',auth,teacher,async(req,res)=>res.json({courses:await courses.find(req.user.role==='admin'?{}:{ownerId:req.user._id}).toArray()}))
  app.post('/api/teacher/courses',auth,teacher,async(req,res)=>{if(req.body.access!==undefined&&!['free','paid'].includes(req.body.access))fail(400,'Choose free or paid.');const course={_id:randomUUID(),ownerId:req.user._id,title:text(req.body.title,'Course title',120),access:req.body.access||'paid',previewCount:req.body.previewCount===2?2:3,pricePaise:pricePaiseFrom(req.body),createdAt:new Date()};await courses.insertOne(course);res.status(201).json(course)})
  app.post('/api/teacher/courses/:id/access',auth,teacher,async(req,res)=>{const course=await courses.findOne({_id:req.params.id});if(!course)fail(404,'Course not found.');if(course.ownerId!==req.user._id&&req.user.role!=='admin')fail(403,'This course belongs to another teacher.');if(!['free','paid'].includes(req.body.access))fail(400,'Choose free or paid.');if(req.body.previewCount!==undefined&&![2,3].includes(req.body.previewCount))fail(400,'Choose 2 or 3 free previews.');const previewCount=req.body.previewCount??course.previewCount??3;const pricePaise=pricePaiseFrom(req.body,course.pricePaise||0);await courses.updateOne({_id:course._id},{$set:{access:req.body.access,previewCount,pricePaise}});res.json({status:'updated',access:req.body.access,previewCount,pricePaise})})
+ app.delete('/api/teacher/courses/:id',auth,teacher,async(req,res)=>{
+  const course=await courses.findOne({_id:req.params.id});if(!course)fail(404,'Course not found.')
+  if(course.ownerId!==req.user._id&&req.user.role!=='admin')fail(403,'This course belongs to another teacher.')
+  // Owner (or admin) only; UI confirms first. Cascade removes lectures,
+  // GridFS files, assignments/submissions, enrollments, feedback and
+  // discussions — payments stay for earnings history.
+  const deleted=await deleteCourseCascade(db,bucket,course)
+  if(!deleted.courses)fail(404,'Course not found.')
+  res.json({deleted:true,id:course._id,counts:deleted})
+ })
  app.post('/api/admin/enrollments',auth,admin,async(req,res)=>{
   const present=v=>v!==undefined&&v!==null&&v!==''
   if(present(req.body.email)===present(req.body.userId))fail(400,'Provide exactly one of email or student ID.')
