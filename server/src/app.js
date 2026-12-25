@@ -162,7 +162,7 @@ app.post('/api/auth/resend-verification',emailLimit,async(req,res)=>{const email
  // and is visible in the teacher's recent list, not just React state.
  function assignmentView(a,full=true){const {ownerId,...rest}=a;const view={...rest,id:a._id};if(!full){view.questionCount=(a.questions||[]).length;delete view.questions}return view}
  function assignmentQuestions(value,requiredCount){if(!Array.isArray(value)||value.length>100)fail(400,'Use at most 100 questions.');if(requiredCount&&value.length!==requiredCount)fail(400,'Question count does not match the assignment.');return value.map(q=>{if(!q||typeof q!=='object')fail(400,'Each question needs prompt, solution and rubric text.');return {prompt:text(q.prompt||'','Question prompt',10000,false),solution:text(q.solution||'','Written solution',10000,false),rubric:text(q.rubric||'','Grading rubric',10000,false)}})}
- function assignmentFields(body,base={}){const count=body.count??base.count??20;if(!Number.isInteger(count)||count<20||count>100)fail(400,'Choose 20–100 questions.');const points=body.points??base.points??100;if(!Number.isFinite(Number(points))||Number(points)<0||Number(points)>1000)fail(400,'Reward points must be 0–1000.');const difficulty=body.difficulty||base.difficulty||'mixed',questionType=body.questionType||base.questionType||'mixed';if(!['easy','medium','hard','mixed'].includes(difficulty))fail(400,'Choose a valid difficulty.');if(!['mixed','conceptual','application','numerical','practical'].includes(questionType))fail(400,'Choose a valid question type.');const status=body.status||base.status||'Draft';if(!['Draft','Released'].includes(status))fail(400,'Choose Draft or Released.');return {courseId:text(body.courseId||base.courseId||'web','Course',80,false),title:text(body.title||base.title||'Course final assignment','Assignment title',120),count,points:Number(points),deadline:text(body.deadline??base.deadline??'','Deadline',40,false),brief:text(body.brief??body.teacherPrompt??base.brief??'','Teacher prompt',12000,false),lectureId:text(body.lectureId??base.lectureId??'','Lecture video',80,false),lectureTitle:text(body.lectureTitle??base.lectureTitle??'','Lecture title',160,false),difficulty,questionType,status,source:text(body.source||base.source||'Teacher','Source',60,false),reviewed:status==='Released'}}
+ function assignmentFields(body,base={}){const count=body.count??base.count??20;if(!Number.isInteger(count)||count<20||count>100)fail(400,'Choose 20–100 questions.');const points=body.points??base.points??100;if(!Number.isFinite(Number(points))||Number(points)<0||Number(points)>1000)fail(400,'Reward points must be 0–1000.');const difficulty=body.difficulty||base.difficulty||'mixed',questionType=body.questionType||base.questionType||'mixed';if(!['easy','medium','hard','mixed'].includes(difficulty))fail(400,'Choose a valid difficulty.');if(!['mixed','conceptual','application','numerical','practical'].includes(questionType))fail(400,'Choose a valid question type.');const status=body.status||base.status||'Draft';if(!['Draft','Released'].includes(status))fail(400,'Choose Draft or Released.');return {courseId:text(body.courseId||base.courseId||'web','Course',80,false),title:text(body.title||base.title||'Course final assignment','Assignment title',120),count,points:Number(points),deadline:text(body.deadline??base.deadline??'','Deadline',40,false),brief:text(body.brief??body.teacherPrompt??base.brief??'','Teacher prompt',12000,false),lectureId:text(body.lectureId??base.lectureId??'','Lecture video',80,false),lectureTitle:text(body.lectureTitle??base.lectureTitle??'','Lecture title',160,false),difficulty,questionType,status,source:text(body.source||base.source||'Teacher','Source',60,false),autoGrade:typeof body.autoGrade==='boolean'?body.autoGrade:!!base.autoGrade,reviewed:status==='Released'}}
  async function ownedAssignment(req){const a=await assignmentDrafts.findOne({_id:req.params.id});if(!a)fail(404,'Assignment draft not found.');if(a.ownerId!==req.user._id&&req.user.role!=='admin')fail(403,'This assignment belongs to another teacher.');return a}
  // One release gate for POST and PUT: a directly-created Released assignment
  // must meet exactly the same bar as a draft released later. `reviewed` in
@@ -203,10 +203,49 @@ app.post('/api/auth/resend-verification',emailLimit,async(req,res)=>{const email
   await assignmentDrafts.insertOne(doc);res.status(201).json({assignment:assignmentView(doc)})
  })
  app.get('/api/teacher/assignments/:id',auth,teacher,async(req,res)=>res.json({assignment:assignmentView(await ownedAssignment(req))}))
+
+ // --- Assignment auto-grading -------------------------------------------
+ // Marks are per question out of 10. AI results are a draft for the
+ // teacher: students see nothing until the teacher releases grades, the
+ // teacher can override any mark/feedback, and an AI failure saves no
+ // grade (partial batches keep only the questions that did grade, with
+ // status 'partial' so the teacher can retry the rest).
+ function gradingSummary(questions,results,extra={}){
+  const done=results.filter(Boolean).length
+  return {status:done===questions.length?'graded':done?'partial':'ungraded',results,
+   total:Math.round(results.reduce((sum,r)=>sum+(r?r.score:0),0)*10)/10,maxTotal:questions.length*10,
+   aiAssisted:true,...extra}
+ }
+ async function gradeSubmission(a,sub){
+  const questions=a.questions||[]
+  const previous=sub.grading?.results||[]
+  const results=questions.map((q,i)=>{
+   if(!(sub.answers[i]||'').trim())return {score:0,feedback:'No answer was submitted for this question.',source:'blank'}
+   return previous[i]||null
+  })
+  let provider=sub.grading?.provider||null,error=''
+  const pending=questions.map((q,i)=>i).filter(i=>!results[i])
+  for(let start=0;start<pending.length;start+=5){
+   const batch=pending.slice(start,start+5)
+   try{
+    const out=await callAI('/internal/assignments/grade',{items:batch.map(i=>({index:i,prompt:questions[i].prompt.slice(0,4000),solution:questions[i].solution.slice(0,4000),rubric:questions[i].rubric.slice(0,2000),answer:(sub.answers[i]||'').slice(0,6000)}))})
+    if(!Array.isArray(out.results)||out.results.length!==batch.length)fail(502,'AI grading returned an incomplete result.')
+    for(const r of out.results){
+     if(!batch.includes(r.index)||!Number.isFinite(r.score)||r.score<0||r.score>10||typeof r.feedback!=='string'||!r.feedback.trim())fail(502,'AI grading returned an invalid result.')
+     results[r.index]={score:Math.round(r.score*10)/10,feedback:r.feedback.trim().slice(0,1200),source:'ai'}
+    }
+    provider=out.provider||provider
+   }catch(e){error=e.message||'AI grading failed.';break}
+  }
+  const grading=gradingSummary(questions,results,{provider,error,gradedAt:new Date(),
+   releasedAt:sub.grading?.releasedAt&&results.every(Boolean)?sub.grading.releasedAt:null})
+  await assignmentSubmissions.updateOne({_id:sub._id,submittedAt:sub.submittedAt},{$set:{grading}})
+  return grading
+ }
  // Student assignments: released only, solutions/rubrics never leave server.
  async function studentAssignmentView(a,userId,full=false){
   const [course,owner,mine]=await Promise.all([courses.findOne({_id:a.courseId}),users.findOne({_id:a.ownerId}),assignmentSubmissions.findOne({assignmentId:a._id,studentId:userId})])
-  const view={id:a._id,title:a.title,courseId:a.courseId,courseTitle:course?.title||'',lectureId:a.lectureId,lectureTitle:a.lectureTitle,teacherName:owner?.full_name||'',deadline:a.deadline,points:a.points,questionCount:(a.questions||[]).length,mySubmission:mine?{answers:mine.answers,submittedAt:mine.submittedAt}:null}
+  const view={id:a._id,title:a.title,courseId:a.courseId,courseTitle:course?.title||'',lectureId:a.lectureId,lectureTitle:a.lectureTitle,teacherName:owner?.full_name||'',deadline:a.deadline,points:a.points,questionCount:(a.questions||[]).length,mySubmission:mine?{answers:mine.answers,submittedAt:mine.submittedAt,grade:mine.grading?.releasedAt?{results:mine.grading.results,total:mine.grading.total,maxTotal:mine.grading.maxTotal,releasedAt:mine.grading.releasedAt,aiAssisted:mine.grading.aiAssisted!==false,label:'AI-assisted grading, reviewed by your teacher'}:null}:null}
   if(full)view.questions=(a.questions||[]).map(q=>({prompt:q.prompt}))
   return view
  }
@@ -219,15 +258,74 @@ app.post('/api/auth/resend-verification',emailLimit,async(req,res)=>{const email
   const answers=req.body.answers.map((v,i)=>text(typeof v==='string'?v:'','Answer '+(i+1),10000,false))
   if(!answers.some(v=>v.trim()))fail(400,'Write at least one answer before submitting.')
   const now=new Date()
-  await assignmentSubmissions.updateOne({assignmentId:a._id,studentId:req.user._id},{$set:{assignmentId:a._id,studentId:req.user._id,answers,submittedAt:now}, $setOnInsert:{_id:randomUUID(),createdAt:now}},{upsert:true})
-  res.json({submission:{answers,submittedAt:now}})
+  // New answers invalidate any earlier grade (even a released one).
+  await assignmentSubmissions.updateOne({assignmentId:a._id,studentId:req.user._id},{$set:{assignmentId:a._id,studentId:req.user._id,answers,submittedAt:now,grading:null}, $setOnInsert:{_id:randomUUID(),createdAt:now}},{upsert:true})
+  if(a.autoGrade){
+   const sub=await assignmentSubmissions.findOne({assignmentId:a._id,studentId:req.user._id})
+   // Fire-and-forget: submission must succeed even if AI is down; the
+   // teacher sees status partial/ungraded and can retry. Grades stay
+   // hidden from the student until the teacher releases them.
+   gradeSubmission(a,sub).catch(()=>{})
+  }
+  res.json({submission:{answers,submittedAt:now,grade:null},autoGrading:!!a.autoGrade})
  })
  app.get('/api/teacher/assignments/:id/submissions',auth,teacher,async(req,res)=>{
   const a=await ownedAssignment(req)
   const subs=await assignmentSubmissions.find({assignmentId:a._id}).sort({submittedAt:-1}).limit(200).toArray()
   const students=await users.find({_id:{$in:subs.map(x=>x.studentId)}}).toArray()
   const byId=Object.fromEntries(students.map(u=>[u._id,u]))
-  res.json({submissions:subs.map(x=>({id:x._id,studentName:byId[x.studentId]?.full_name||'Student',studentEmail:byId[x.studentId]?.email||'',answers:x.answers,submittedAt:x.submittedAt})),questions:(a.questions||[]).map(q=>({prompt:q.prompt}))})
+  res.json({submissions:subs.map(x=>({id:x._id,studentName:byId[x.studentId]?.full_name||'Student',studentEmail:byId[x.studentId]?.email||'',answers:x.answers,submittedAt:x.submittedAt,grading:x.grading||null})),autoGrade:!!a.autoGrade,questions:(a.questions||[]).map(q=>({prompt:q.prompt}))})
+ })
+
+ app.post('/api/teacher/assignments/:id/auto-grade',auth,teacher,async(req,res)=>{
+  const a=await ownedAssignment(req)
+  if(typeof req.body.enabled!=='boolean')fail(400,'Choose whether auto-grading on submit is on or off.')
+  await assignmentDrafts.updateOne({_id:a._id},{$set:{autoGrade:req.body.enabled}})
+  res.json({autoGrade:req.body.enabled})
+ })
+ app.post('/api/teacher/assignments/:id/grade',auth,teacher,aiLimit,async(req,res)=>{
+  const a=await ownedAssignment(req)
+  const query={assignmentId:a._id};if(req.body.submissionId)query._id=text(req.body.submissionId,'Submission',80)
+  const subs=await assignmentSubmissions.find(query).sort({submittedAt:-1}).limit(50).toArray()
+  if(req.body.submissionId&&!subs.length)fail(404,'Submission not found.')
+  const summary={graded:0,partial:0,failed:0,skipped:0}
+  for(const sub of subs){
+   if(sub.grading?.status==='graded'||sub.grading?.releasedAt){summary.skipped++;continue}
+   const grading=await gradeSubmission(a,sub)
+   if(grading.status==='graded')summary.graded++
+   else if(grading.status==='partial')summary.partial++
+   else summary.failed++
+  }
+  res.json({summary,submissions:subs.length})
+ })
+ app.put('/api/teacher/assignments/:id/submissions/:submissionId/grade',auth,teacher,async(req,res)=>{
+  const a=await ownedAssignment(req)
+  const sub=await assignmentSubmissions.findOne({_id:req.params.submissionId,assignmentId:a._id})
+  if(!sub)fail(404,'Submission not found.')
+  const questions=a.questions||[]
+  if(!Array.isArray(req.body.results)||req.body.results.length!==questions.length)fail(400,'Send one mark and feedback entry per question.')
+  const results=req.body.results.map((r,i)=>{
+   if(!r||!Number.isFinite(Number(r.score))||Number(r.score)<0||Number(r.score)>10)fail(400,'Marks must be between 0 and 10 for question '+(i+1)+'.')
+   return {score:Math.round(Number(r.score)*10)/10,feedback:text(r.feedback||'','Feedback',1200,false),source:'teacher'}
+  })
+  const grading=gradingSummary(questions,results,{provider:sub.grading?.provider||null,error:'',gradedAt:sub.grading?.gradedAt||new Date(),overriddenAt:new Date(),releasedAt:sub.grading?.releasedAt||null})
+  await assignmentSubmissions.updateOne({_id:sub._id},{$set:{grading}})
+  res.json({grading})
+ })
+ app.post('/api/teacher/assignments/:id/release-grades',auth,teacher,async(req,res)=>{
+  const a=await ownedAssignment(req)
+  const released=req.body.released!==false
+  const query={assignmentId:a._id};if(req.body.submissionId)query._id=text(req.body.submissionId,'Submission',80)
+  const subs=await assignmentSubmissions.find(query).limit(200).toArray()
+  if(req.body.submissionId&&!subs.length)fail(404,'Submission not found.')
+  let changed=0,notReady=0
+  for(const sub of subs){
+   if(released&&sub.grading?.status!=='graded'){notReady++;continue}
+   if(!sub.grading||(!released&&!sub.grading.releasedAt))continue
+   await assignmentSubmissions.updateOne({_id:sub._id},{$set:{'grading.releasedAt':released?new Date():null,'grading.status':released?'released':'graded'}})
+   changed++
+  }
+  res.json({released,changed,notReady})
  })
  app.delete('/api/teacher/assignments/:id',auth,teacher,async(req,res)=>{
   const existing=await ownedAssignment(req)

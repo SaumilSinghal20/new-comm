@@ -12,7 +12,7 @@ export async function callAssignmentAI(path,body){
  // Same-origin Node gateway (Vercel rewrites /api to Render); the browser
  // never talks to Flask or holds the AI service token. Grading stays
  // unconnected until submissions are server-owned.
- if(path.includes('/grade'))throw new Error('AI grading is not connected yet. Your submission is saved and solutions are unlocked; no AI grade has been produced.')
+ if(path.includes('/grade'))throw new Error('Grading happens in the Assignments section: your teacher grades submissions (AI-assisted) and releases grades there.')
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),150000)
  try{const response=await fetch('/api'+path,{method:'POST',signal:controller.signal,credentials:'include',headers:{'Content-Type':'application/json',...(localStorage.getItem('ap_token')?{Authorization:'Bearer '+localStorage.getItem('ap_token')}:{})},body:JSON.stringify(body)});let data;try{data=await response.json()}catch{throw new Error('The AI service is still starting. Your draft is saved here; please retry shortly.')}if(!response.ok)throw new Error(data.error||'The AI service could not complete this request. Please retry.');return data}catch(e){if(e.name==='AbortError')throw new Error('AI request timed out. Your draft is saved here; try fewer questions or retry.');throw e}finally{clearTimeout(timeout)}
 }

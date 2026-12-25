@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import HTTPException
-from .pipeline import Unavailable, assignment_draft, chunks, retrieve, resources, transcribe
+from .pipeline import Unavailable, assignment_draft, chunks, grade_assignment, retrieve, resources, transcribe
 
 
 def create_app():
@@ -133,9 +133,16 @@ def create_app():
                                         teacher_prompt=teacher_prompt,
                                         difficulty=difficulty, question_type=question_type))
 
+    @app.post('/internal/assignments/grade')
+    def assignment_grade():
+        # Internal only: Node supplies the authoritative questions,
+        # solutions, rubrics and the stored student answers. The browser
+        # never calls this and students never see solutions through it.
+        return jsonify(grade_assignment(body().get('items')))
+
     @app.post('/student/assignments/grade')
     def assignment_not_ready():
-        return jsonify(error='AI grading is not connected yet. Submissions are saved and solutions unlock after submitting; no AI grade has been produced.'), 503
+        return jsonify(error='Grading is done by your teacher. No AI grade has been produced here.'), 503
 
     @app.post('/internal/general-chat')
     def general_chat():

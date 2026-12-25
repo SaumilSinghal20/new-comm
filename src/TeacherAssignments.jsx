@@ -26,7 +26,9 @@ export default function TeacherAssignments(){
  const [deleting,setDeleting]=useState('')
  const [pendingDelete,setPendingDelete]=useState(null)
  const [deleteError,setDeleteError]=useState('')
- const [subsFor,setSubsFor]=useState(null) // {id,title,submissions,questions} | 'loading'
+ const [subsFor,setSubsFor]=useState(null) // {id,title,submissions,questions,autoGrade} | 'loading'
+ const [gradeBusy,setGradeBusy]=useState('')
+ const [gradeEdits,setGradeEdits]=useState({}) // subId -> [{score,feedback}]
  const cancelDeleteRef=useRef(null)
  const deleteTriggerRef=useRef(null)
  const draftRef=useRef(null)
@@ -135,6 +137,35 @@ export default function TeacherAssignments(){
  }
 
  async function viewSubmissions(a){setSubsFor('loading');try{const d=await contentApi('/teacher/assignments/'+a.id+'/submissions');setSubsFor({id:a.id,title:a.title,...d})}catch(e){setSubsFor(null);fail(e.message)}}
+ async function refreshSubs(){if(!subsFor||subsFor==='loading')return;const d=await contentApi('/teacher/assignments/'+subsFor.id+'/submissions');setSubsFor({id:subsFor.id,title:subsFor.title,...d})}
+ async function gradeAll(submissionId){
+  setGradeBusy(submissionId||'all')
+  try{
+   const d=await contentApi('/teacher/assignments/'+subsFor.id+'/grade',{body:submissionId?{submissionId}:{}})
+   await refreshSubs()
+   const sm=d.summary
+   setStatus({kind:sm.failed&&!sm.graded&&!sm.partial?'error':'success',text:`AI-assisted grading: ${sm.graded} graded, ${sm.partial} partly graded (retry to finish), ${sm.failed} failed — no grade was saved for failures, ${sm.skipped} already graded. Students see nothing until you release grades.`})
+  }catch(e){fail('Grading failed: '+e.message+' No grade was saved.')}finally{setGradeBusy('')}
+ }
+ async function toggleAutoGrade(enabled){
+  try{await contentApi('/teacher/assignments/'+subsFor.id+'/auto-grade',{body:{enabled}});setSubsFor(v=>({...v,autoGrade:enabled}));setStatus({kind:'success',text:enabled?'Auto-grading on: new submissions are AI-graded on submit. You still review and release grades.':'Auto-grading off. Use “Grade submissions” when ready.'})}catch(e){fail(e.message)}
+ }
+ async function releaseGrades(released=true){
+  setGradeBusy('release')
+  try{const d=await contentApi('/teacher/assignments/'+subsFor.id+'/release-grades',{body:{released}});await refreshSubs();setStatus({kind:'success',text:released?`Grades released to ${d.changed} student(s).${d.notReady?' '+d.notReady+' submission(s) are not fully graded yet.':''}`:`Grades hidden again for ${d.changed} student(s).`})}catch(e){fail(e.message)}finally{setGradeBusy('')}
+ }
+ function editGrade(sub,i,patch){
+  setGradeEdits(prev=>{
+   const base=prev[sub.id]||subsFor.questions.map((_,j)=>({score:sub.grading?.results?.[j]?.score??'',feedback:sub.grading?.results?.[j]?.feedback||''}))
+   return {...prev,[sub.id]:base.map((r,j)=>j===i?{...r,...patch}:r)}
+  })
+ }
+ async function saveOverride(sub){
+  const results=gradeEdits[sub.id]||subsFor.questions.map((_,j)=>({score:sub.grading?.results?.[j]?.score??'',feedback:sub.grading?.results?.[j]?.feedback||''}))
+  if(results.some(r=>r.score===''||Number(r.score)<0||Number(r.score)>10)){fail('Give every question a mark between 0 and 10 before saving your override.');return}
+  setGradeBusy('save'+sub.id)
+  try{await contentApi('/teacher/assignments/'+subsFor.id+'/submissions/'+sub.id+'/grade',{method:'PUT',body:{results}});setGradeEdits(prev=>{const next={...prev};delete next[sub.id];return next});await refreshSubs();setStatus({kind:'success',text:`Your marks saved for ${sub.studentName}.`})}catch(e){fail(e.message)}finally{setGradeBusy('')}
+ }
  function askDelete(a,event){deleteTriggerRef.current=event?.currentTarget||null;setDeleteError('');setPendingDelete(a)}
  function closeDelete(){if(deleting)return;setPendingDelete(null);setDeleteError('');requestAnimationFrame(()=>deleteTriggerRef.current?.focus())}
  async function confirmDelete(){
@@ -224,11 +255,29 @@ export default function TeacherAssignments(){
    {subsFor==='loading'&&<p className="final-muted">Loading submissions…</p>}
    {subsFor&&subsFor!=='loading'&&<div className="assignment-submissions">
     <div className="t-section-heading"><h4>Submissions — {subsFor.title} ({subsFor.submissions.length})</h4><button type="button" className="t-button secondary" onClick={()=>setSubsFor(null)}>Close</button></div>
+    <div className="final-toolbar">
+     <button type="button" className="t-button" disabled={!!gradeBusy||!subsFor.submissions.length} onClick={()=>gradeAll()}>{gradeBusy==='all'?'Grading with AI…':'Grade submissions (AI-assisted)'}</button>
+     <button type="button" className="t-button secondary" disabled={!!gradeBusy||!subsFor.submissions.length} onClick={()=>releaseGrades(true)}>{gradeBusy==='release'?'Releasing…':'Release grades to students'}</button>
+     <button type="button" className="t-button secondary" disabled={!!gradeBusy} onClick={()=>releaseGrades(false)}>Hide released grades</button>
+     <label className="final-check"><input type="checkbox" checked={!!subsFor.autoGrade} onChange={e=>toggleAutoGrade(e.target.checked)}/>Auto-grade on submit</label>
+    </div>
+    <p className="final-muted">AI-assisted grading marks each answer out of 10 against your solution and rubric. Review and override any mark — students see grades and feedback only after you release them. If AI fails, no grade is saved and you can retry.</p>
     {!subsFor.submissions.length&&<p className="final-muted">No student has submitted yet. Released assignments appear in the student Assignments section.</p>}
-    {subsFor.submissions.map(sub=><details key={sub.id} className="assignment-submission">
-     <summary><strong>{sub.studentName}</strong> · {sub.studentEmail} · {fmtDate(sub.submittedAt)} · {sub.answers.filter(t=>t.trim()).length}/{subsFor.questions.length} answered</summary>
-     {subsFor.questions.map((q,i)=><div key={i}><p><strong>Q{i+1}. {q.prompt}</strong></p><p>{sub.answers[i]?.trim()||<em className="final-muted">No answer</em>}</p></div>)}
-    </details>)}
+    {subsFor.submissions.map(sub=>{const g=sub.grading;const edits=gradeEdits[sub.id];return <details key={sub.id} className="assignment-submission">
+     <summary><strong>{sub.studentName}</strong> · {sub.studentEmail} · {fmtDate(sub.submittedAt)} · {sub.answers.filter(t=>t.trim()).length}/{subsFor.questions.length} answered · {g?.releasedAt?`Released: ${g.total}/${g.maxTotal}`:g?.status==='graded'?`AI-graded: ${g.total}/${g.maxTotal} (not released)`:g?.status==='partial'?`Partly graded: ${g.total}/${g.maxTotal} so far — retry to finish`:'Not graded'}{g?.error?' · '+g.error:''}</summary>
+     <div className="final-toolbar">
+      <button type="button" className="t-button secondary" disabled={!!gradeBusy} onClick={()=>gradeAll(sub.id)}>{gradeBusy===sub.id?'Grading…':g?'Re-grade missing with AI':'Grade with AI'}</button>
+      <button type="button" className="t-button secondary" disabled={!!gradeBusy} onClick={()=>saveOverride(sub)}>{gradeBusy==='save'+sub.id?'Saving…':'Save my marks (override)'}</button>
+     </div>
+     {subsFor.questions.map((q,i)=>{const r=edits?.[i]||{score:g?.results?.[i]?.score??'',feedback:g?.results?.[i]?.feedback||''};return <div key={i}>
+      <p><strong>Q{i+1}. {q.prompt}</strong></p>
+      <p>{sub.answers[i]?.trim()||<em className="final-muted">No answer</em>}</p>
+      <div className="final-grid">
+       <label>Marks / 10<input type="number" min="0" max="10" step="0.5" value={r.score} onChange={e=>editGrade(sub,i,{score:e.target.value})}/></label>
+       <label>Feedback{g?.results?.[i]?.source==='ai'?' (AI-assisted)':g?.results?.[i]?.source==='teacher'?' (yours)':''}<textarea value={r.feedback} maxLength={1200} onChange={e=>editGrade(sub,i,{feedback:e.target.value})} placeholder="Feedback for the student…"/></label>
+      </div>
+     </div>})}
+    </details>})}
    </div>}
    <div className="final-toolbar"><span className="final-muted">Saved on the server under your teacher account — not just this browser.</span>
     <button className="t-button secondary" disabled={busy} onClick={()=>{setDraft(newDraft());setStatus({kind:'idle',text:''})}}>＋ New assignment</button></div>

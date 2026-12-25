@@ -6,7 +6,7 @@ import {createApp} from '../src/app.js'
 import {parseRange} from '../src/files.js'
 let connection,server,base,student,teacher,other,admin,pending,lecture
 let aiCalls=[], aiHook=null
-async function fakeAI(path,body){aiCalls.push({path,body});if(aiHook)await aiHook();return {answer:'Lecture answer',sources:[],status:'answered',notes:details.notes,questions:details.questions}}
+async function fakeAI(path,body){aiCalls.push({path,body});if(aiHook){const override=await aiHook(path,body);if(override!==undefined)return override}if(path.includes('/grade'))return {results:body.items.map(i=>({index:i.index,score:7,feedback:'AI feedback '+i.index})),provider:'fake'};return {answer:'Lecture answer',sources:[],status:'answered',notes:details.notes,questions:details.questions}}
 const dbName='communitylearn_test_'+randomUUID().replaceAll('-','')
 async function request(path,{token,body,method,cookie,headers={}}={}){const multipart=body instanceof FormData;const response=await fetch(base+path,{method:method||(body?'POST':'GET'),headers:{...(token?{Authorization:'Bearer '+token}:{}),...(cookie?{Cookie:cookie}:{}),...(body&&!multipart?{'Content-Type':'application/json'}:{}),...headers},body:body?(multipart?body:JSON.stringify(body)):undefined});const data=response.headers.get('content-type')?.includes('json')?await response.json():Buffer.from(await response.arrayBuffer());return {status:response.status,data,headers:response.headers}}
 async function account(name){return (await request('/auth/signup',{body:{full_name:name,email:name+'@example.test',password:'Fixture-only-password-482!',role:'admin',teacherStatus:'approved'}})).data}
@@ -88,4 +88,46 @@ test('student assignments: released only, no solutions leak, submit + teacher se
  assert.equal((await request('/teacher/assignments/'+rel.data.assignment.id+'/submissions',{token:other.token})).status,403)
  const teacherList=(await request('/teacher/assignments',{token:teacher.token})).data.assignments
  assert.equal(teacherList.find(a=>a.id===rel.data.assignment.id).submissionCount,1)
+})
+
+test('auto-grading: hidden until teacher releases, override wins, partial retry',async()=>{
+ const qs=Array.from({length:20},(_,i)=>({prompt:'GQ'+i,solution:'SOL'+i,rubric:'R'}))
+ const rel=await request('/teacher/assignments',{token:teacher.token,body:{courseId:'web',title:'Graded one',count:20,points:100,deadline:'2099-01-01T00:00:00Z',questions:qs,status:'Released',autoGrade:false}})
+ assert.equal(rel.status,201,JSON.stringify(rel.data));const id=rel.data.assignment.id
+ const stu=await account('student3')
+ const answers=Array.from({length:20},(_,i)=>i===1?'':'Answer '+i)
+ assert.equal((await request('/student/assignments/'+id+'/submit',{token:stu.token,body:{answers}})).status,200)
+ // Other teacher cannot grade; owner grades (blank Q2 = 0, rest AI 7).
+ assert.equal((await request('/teacher/assignments/'+id+'/grade',{token:other.token,body:{}})).status,403)
+ const graded=await request('/teacher/assignments/'+id+'/grade',{token:teacher.token,body:{}})
+ assert.equal(graded.data.summary.graded,1,JSON.stringify(graded.data))
+ // Student sees no marks before release.
+ let mine=(await request('/student/assignments/'+id,{token:stu.token})).data.assignment
+ assert.equal(mine.mySubmission.grade,null)
+ assert.ok(!JSON.stringify(mine).includes('AI feedback'))
+ const subs=(await request('/teacher/assignments/'+id+'/submissions',{token:teacher.token})).data.submissions
+ assert.equal(subs[0].grading.total,19*7);assert.equal(subs[0].grading.results[1].score,0)
+ // Teacher override Q1 to 10, then release.
+ const override=subs[0].grading.results.map((r,i)=>i?r:{score:10,feedback:'Excellent.'})
+ assert.equal((await request('/teacher/assignments/'+id+'/submissions/'+subs[0].id+'/grade',{token:other.token,method:'PUT',body:{results:override}})).status,403)
+ assert.equal((await request('/teacher/assignments/'+id+'/submissions/'+subs[0].id+'/grade',{token:teacher.token,method:'PUT',body:{results:override}})).status,200)
+ assert.equal((await request('/teacher/assignments/'+id+'/release-grades',{token:teacher.token,body:{}})).data.changed,1)
+ mine=(await request('/student/assignments/'+id,{token:stu.token})).data.assignment
+ assert.equal(mine.mySubmission.grade.total,19*7+3)
+ assert.equal(mine.mySubmission.grade.results[0].feedback,'Excellent.')
+ assert.match(mine.mySubmission.grade.label,/AI-assisted/)
+ // Resubmit clears the released grade.
+ await request('/student/assignments/'+id+'/submit',{token:stu.token,body:{answers}})
+ mine=(await request('/student/assignments/'+id,{token:stu.token})).data.assignment
+ assert.equal(mine.mySubmission.grade,null)
+ // Partial: AI fails on second batch -> partial saved, retry completes.
+ let calls=0;aiHook=path=>{if(path.includes('/grade')&&++calls===2)throw Object.assign(new Error('rate-limited'),{status:503})}
+ const partial=await request('/teacher/assignments/'+id+'/grade',{token:teacher.token,body:{}})
+ assert.equal(partial.data.summary.partial,1,JSON.stringify(partial.data))
+ aiHook=null
+ const retry=await request('/teacher/assignments/'+id+'/grade',{token:teacher.token,body:{}})
+ assert.equal(retry.data.summary.graded,1)
+ // Auto-grade toggle is owner-only.
+ assert.equal((await request('/teacher/assignments/'+id+'/auto-grade',{token:other.token,body:{enabled:true}})).status,403)
+ assert.equal((await request('/teacher/assignments/'+id+'/auto-grade',{token:teacher.token,body:{enabled:true}})).data.autoGrade,true)
 })
