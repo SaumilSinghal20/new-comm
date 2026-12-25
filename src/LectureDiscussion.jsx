@@ -76,20 +76,24 @@ export function LectureDiscussion({thread,teacher=false}){
 }
 
 export function TeacherDiscussions(){
- const [lectures,setLectures]=useState([]),[selected,setSelected]=useState('')
+ const [lectures,setLectures]=useState([]),[selected,setSelected]=useState(''),[course,setCourse]=useState('')
  const [loading,setLoading]=useState(true),[error,setError]=useState('')
  useEffect(()=>{
   contentApi('/teacher/discussions')
-   .then(data=>{setLectures(data.lectures);setSelected(prev=>prev||data.lectures[0]?.id||'')})
+   .then(data=>{setLectures(data.lectures)})
    .catch(e=>setError(e.message))
    .finally(()=>setLoading(false))
  },[])
- const lecture=lectures.find(l=>l.id===selected)||lectures[0]
+ const courseLectures=lectures.filter(l=>(l.courseId||l.course)===course)
+ const lecture=courseLectures.find(l=>l.id===selected)||courseLectures[0]
  return <section className="t-panel"><span className="t-eyebrow">YOUR CLASSROOM CONVERSATIONS</span><h2>Lecture discussions</h2><p>Reply to students on your published lectures, review reports, and hide comments that break the rules. Only you (and administrators) see reports.</p>
   {error&&<p role="alert">{error}</p>}
-  {loading?<p>Loading discussions…</p>:lecture?<>
-   <label>Choose a lecture discussion<select value={lecture.id} onChange={e=>setSelected(e.target.value)}>{lectures.map(l=><option key={l.id} value={l.id}>{l.course} / {l.title} · {l.commentCount} comments{l.reportCount?' · '+l.reportCount+' reports':''}</option>)}</select></label>
-   <LectureDiscussion key={lecture.id} thread={{lectureId:lecture.id,lecture:lecture.title,course:lecture.course,courseId:lecture.courseId}} teacher/>
+  {loading?<p>Loading discussions…</p>:lectures.length?<>
+   <label>Course first<select aria-label="Course" value={course} onChange={e=>{setCourse(e.target.value);setSelected('')}}><option value="">Select a course</option>{[...new Map(lectures.map(l=>[l.courseId||l.course,l.course])).entries()].map(([cid,name])=><option key={cid} value={cid}>{name} · {lectures.filter(l=>(l.courseId||l.course)===cid).length} videos</option>)}</select></label>
+   {course&&lecture?<>
+    <label>Lecture video<select value={lecture.id} onChange={e=>setSelected(e.target.value)}>{courseLectures.map(l=><option key={l.id} value={l.id}>{l.title} · {l.commentCount} comments{l.reportCount?' · '+l.reportCount+' reports':''}</option>)}</select></label>
+    <LectureDiscussion key={lecture.id} thread={{lectureId:lecture.id,lecture:lecture.title,course:lecture.course,courseId:lecture.courseId}} teacher/>
+   </>:<p>Select a course to see its lecture discussions.</p>}
   </>:<div className="discussion-empty"><h3>No published lectures yet.</h3><p>Publish a lecture and its student discussion will appear here.</p></div>}
  </section>
 }

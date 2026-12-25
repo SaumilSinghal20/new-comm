@@ -55,3 +55,14 @@ test('general help requires login and never forwards lecture context or exposes 
 test('profile survives a new database connection; logout revokes session',async()=>{await request('/profile',{token:student.token,method:'PUT',body:{name:'Learner',background:'tech',exam:'GATE',interests:['AI'],marks10:90}});const second=await connectDatabase(process.env.MONGODB_URI||'mongodb://127.0.0.1:27017',dbName);try{assert.equal((await second.db.collection('users').findOne({_id:student.id})).profile.exam,'GATE')}finally{await second.client.close()}await request('/auth/logout',{token:student.token,method:'POST'});assert.equal((await request('/auth/me',{token:student.token})).status,401)})
 test('unpublish revokes student access while preserving the draft',async()=>{await request('/teacher/lectures/'+lecture.id+'/unpublish',{token:teacher.token,body:{}});assert.equal((await request('/student/lectures/'+lecture.id+'/video',{token:other.token})).status,404);assert.equal((await request('/teacher/lectures',{token:teacher.token})).data.lectures.length,2)})
 test('byte range parser handles suffixes and rejects multiple/invalid ranges',()=>{assert.deepEqual(parseRange('bytes=-4',10),{start:6,end:9});assert.deepEqual(parseRange('bytes=2-',10),{start:2,end:9});for(const value of ['bytes=-0','bytes=9-1','bytes=20-','bytes=0-1,4-5'])assert.equal(parseRange(value,10),false)})
+test('teacher deletes only own assignments, draft or released',async()=>{
+ const qs=Array.from({length:20},(_,i)=>({prompt:'Q'+i,solution:'S',rubric:'R'}))
+ const created=await request('/teacher/assignments',{token:teacher.token,body:{courseId:'web',title:'Delete me',count:20,points:100,deadline:'2099-01-01T00:00:00Z',questions:qs,status:'Draft'}})
+ assert.equal(created.status,201,JSON.stringify(created.data))
+ const id=created.data.assignment.id
+ assert.equal((await request('/teacher/assignments/'+id,{token:other.token,method:'DELETE'})).status,403)
+ assert.equal((await request('/teacher/assignments/'+id,{token:student.token,method:'DELETE'})).status,403)
+ assert.equal((await request('/teacher/assignments/'+id,{token:teacher.token,method:'DELETE'})).status,200)
+ assert.equal((await request('/teacher/assignments/'+id,{token:teacher.token})).status,404)
+ assert.equal((await request('/teacher/assignments/'+id,{token:teacher.token,method:'DELETE'})).status,404)
+})

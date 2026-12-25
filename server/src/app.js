@@ -204,6 +204,15 @@ app.post('/api/auth/resend-verification',emailLimit,async(req,res)=>{const email
   await assignmentDrafts.insertOne(doc);res.status(201).json({assignment:assignmentView(doc)})
  })
  app.get('/api/teacher/assignments/:id',auth,teacher,async(req,res)=>res.json({assignment:assignmentView(await ownedAssignment(req))}))
+ app.delete('/api/teacher/assignments/:id',auth,teacher,async(req,res)=>{
+  const existing=await ownedAssignment(req)
+  // Owner (or admin) may delete own assignment, draft or released; the UI
+  // confirms first. Released content stays immutable via PUT, deletion is
+  // the explicit way to retire it.
+  const result=await assignmentDrafts.deleteOne({_id:existing._id})
+  if(!result.deletedCount)fail(404,'Assignment draft not found.')
+  res.json({deleted:true,id:existing._id})
+ })
  app.put('/api/teacher/assignments/:id',auth,teacher,async(req,res)=>{
   const existing=await ownedAssignment(req)
   // Released assignments are immutable, including a PUT that keeps the

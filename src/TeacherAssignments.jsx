@@ -22,6 +22,8 @@ export default function TeacherAssignments(){
  const [status,setStatus]=useState({kind:'idle',text:''})
  const [elapsed,setElapsed]=useState(0)
  const [pdfBusy,setPdfBusy]=useState('')
+ const [pickerCourse,setPickerCourse]=useState('')
+ const [deleting,setDeleting]=useState('')
  const draftRef=useRef(null)
  const startedRef=useRef(0)
 
@@ -126,6 +128,21 @@ export default function TeacherAssignments(){
   }catch(e){fail(e.message)}finally{setBusy(false)}
  }
 
+ async function deleteAssignment(a){
+  const warn=a.status==='Released'
+   ?`Delete released assignment “${a.title}”? Students will no longer see it. This cannot be undone.`
+   :`Delete assignment “${a.title}”? This cannot be undone.`
+  if(!window.confirm(warn))return
+  setDeleting(a.id);setBusy(true)
+  try{
+   await contentApi('/teacher/assignments/'+a.id,{method:'DELETE'})
+   update(st=>({...st,assignments:st.assignments.filter(x=>x.id!==a.id)}))
+   if(draft.id===a.id)setDraft(newDraft())
+   await loadRecent(false)
+   setStatus({kind:'success',text:`Deleted “${a.title}”.`})
+  }catch(e){fail('Delete failed: '+e.message)}finally{setDeleting('');setBusy(false)}
+ }
+
  async function upload(e){
   const file=e.target.files[0];e.target.value='';if(!file)return;setBusy(true)
   try{
@@ -191,6 +208,7 @@ export default function TeacherAssignments(){
       <button type="button" className="t-button secondary" disabled={busy||a.id===draft.id} onClick={()=>openRecent(a.id)}>{a.id===draft.id?'Open below':'View / Edit'}</button>
       <button type="button" className="t-button secondary" disabled={!!pdfBusy} onClick={()=>recentPdf(a.id,'student')}>Student PDF ↓</button>
       <button type="button" className="t-button secondary" disabled={!!pdfBusy} onClick={()=>recentPdf(a.id,'share')}>Share PDF</button>
+      <button type="button" className="t-button secondary danger" disabled={busy} onClick={()=>deleteAssignment(a)}>{deleting===a.id?'Deleting…':'Delete'}</button>
      </span>
     </div>)}
    </div>
@@ -224,11 +242,18 @@ export default function TeacherAssignments(){
      <label>Submission deadline (your local time)<input type="datetime-local" value={draft.deadline} onChange={e=>edit({deadline:e.target.value})}/></label>
      <label>On-time reward points<input type="number" min="0" max="1000" value={draft.points} onChange={e=>edit({points:Number(e.target.value)})}/></label>
     </div>
-    <label>Lecture video for this assignment
-     <select aria-label="Lecture video" value={draft.lectureId||''} onChange={e=>{const l=(lectures||[]).find(v=>v.id===e.target.value);edit({lectureId:e.target.value,lectureTitle:l?.title||''})}}>
-      <option value="">{lectures===null?'Loading your lectures…':'Select a lecture video'}</option>
-      {(lectures||[]).map(l=><option value={l.id} key={l.id}>{l.title} · {l.course} · {l.published?'Published':'Draft'} · {(l.transcript||'').trim()?'Transcript ready':(l.notes||'').trim()?'Notes ready':'No transcript yet'}</option>)}
-     </select></label>
+    <div className="final-grid">
+     <label>Course first
+      <select aria-label="Course for lecture video" value={pickerCourse||selectedLecture?.courseId||selectedLecture?.course||''} onChange={e=>{setPickerCourse(e.target.value);edit({lectureId:'',lectureTitle:''})}}>
+       <option value="">{lectures===null?'Loading your courses…':'Select a course'}</option>
+       {[...new Map((lectures||[]).map(l=>[l.courseId||l.course||'Uncategorised',l.course||'Uncategorised'])).entries()].map(([cid,name])=><option value={cid} key={cid}>{name} · {(lectures||[]).filter(l=>(l.courseId||l.course||'Uncategorised')===cid).length} videos</option>)}
+      </select></label>
+     <label>Lecture video for this assignment
+      <select aria-label="Lecture video" value={draft.lectureId||''} disabled={!(pickerCourse||selectedLecture)} onChange={e=>{const l=(lectures||[]).find(v=>v.id===e.target.value);edit({lectureId:e.target.value,lectureTitle:l?.title||''})}}>
+       <option value="">{lectures===null?'Loading…':(pickerCourse||selectedLecture)?'Select a lecture video':'Select a course first'}</option>
+       {(lectures||[]).filter(l=>(l.courseId||l.course||'Uncategorised')===(pickerCourse||selectedLecture?.courseId||selectedLecture?.course)).map(l=><option value={l.id} key={l.id}>{l.title} · {l.published?'Published':'Draft'} · {(l.transcript||'').trim()?'Transcript ready':(l.notes||'').trim()?'Notes ready':'No transcript yet'}</option>)}
+      </select></label>
+    </div>
     {lectureError&&<p className="final-muted">Could not load your lectures: {lectureError}</p>}
     {lectures!==null&&!lectures.length&&!lectureError&&<p className="final-muted">No lecture videos yet. Add one in the Lectures tab, transcribe it, then generate an assignment from it.</p>}
     {selectedLecture&&<p className="final-muted">{selectedLecture.videoName||selectedLecture.video?.name||'Lecture video'}{selectedLecture.video?.size?' · '+Math.max(1,Math.round(selectedLecture.video.size/1048576))+' MB':''} · {transcriptReady?'Questions will be based only on this lecture.':'No transcript or notes yet — transcribe this video in the Lectures tab first.'}</p>}
